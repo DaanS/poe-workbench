@@ -10,11 +10,15 @@ What it reads, 10 times per second (ffmpeg needed):
 Ambushes: a Stealth period that ends with Darkness dropping (or ends with almost none, i.e. an Ambush with ~0 Darkness).
 Stealth that ends without Darkness dropping (Stealth broken without an Ambush, or a misread) is listed but not counted.
 
-Usage: python3 -I tools/clip_hud.py <video> <out.json> [--start S] [--end S]
-Output JSON: {"source", "start", "end", "frames": [[t, darkness, rage, stealth], ...],
+Only the Shadow's HUD (Darkness / Rage bar, Stealth icon) is known; other classes are refused.
+
+Usage: python3 -I tools/clip_hud.py <video> <out.json> [--character Name] [--start S] [--end S]
+Output JSON: {"character", "source", "start", "end", "frames": [[t, darkness, rage, stealth], ...],
               "ambushes": [{"t", "before", "after", "stealth_from"}, ...], "skipped": [...]}
 """
 import os, sys, json, argparse, subprocess, statistics
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sim import character as C
 
 W, H = 250, 70                 # crop at x 1440, y 930 (1920x1080)
 CROP = 'crop=%d:%d:1440:930' % (W, H)
@@ -118,12 +122,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('video')
     ap.add_argument('out')
+    ap.add_argument('--character', default=None, help='who is playing (default: the only known character)')
     ap.add_argument('--start', type=float, default=0.0)
     ap.add_argument('--end', type=float, default=None)
     ap.add_argument('--max-darkness', type=float, default=30, help='your maximum Darkness: the full bar (e.g. 35 with A Debt to Darkness)')
     ap.add_argument('--shroud-slot', default='R', choices=sorted(SLOTS))
     ap.add_argument('--bloodstalker-slot', default='F', choices=sorted(SLOTS))
     a = ap.parse_args()
+    a.character = C.resolve(a.character)
+    cls, _ = C.class_info(C.build_path(a.character))
+    if cls != 'Shadow':
+        sys.exit("clip_hud.py only knows the Shadow's HUD (Darkness bar, Stealth icon); %s is a %s" % (a.character, cls))
     end = a.end
     if end is None:
         p = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', a.video],
@@ -134,7 +143,7 @@ def main():
     rows = [(round(a.start + i / FPS, 2),) + read(f) for i, f in enumerate(frames(a.video, a.start, end))]
     slots = [{k: slot_brightness(f, k) for k in SLOTS} for f in frames(a.video, a.start, end, SCROP, SW, SH)]
     amb, skipped = ambushes(rows, slots, a.shroud_slot, a.bloodstalker_slot)
-    json.dump(dict(source=os.path.basename(a.video), start=a.start, end=end, frames=rows, ambushes=amb,
+    json.dump(dict(character=a.character, source=os.path.basename(a.video), start=a.start, end=end, frames=rows, ambushes=amb,
                    skipped=skipped), open(a.out, 'w'))
     dks = [x['before'] for x in amb]
     print('%d frames, %d Ambushes (%d Stealth periods without a Darkness drop skipped); Darkness at Ambush: mean %.1f, '

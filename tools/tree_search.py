@@ -22,18 +22,17 @@ import os, re, sys, json, time, heapq, argparse
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import tree_value as tv
+from sim import character as C
 from tree_nodes import parse, view
 from sim.oracle import Oracle
 
-CLS = 'Shadow'
-
-
 class Tree:
-    def __init__(self, exclude=None, keystones=False):
+    def __init__(self, cls, attribute, exclude=None, keystones=False):
+        self.cls = cls
         self.nodes = parse(tv.TREE)
         self.adj = tv.graph(self.nodes)
-        self.lines = {n: tv.node_lines(view(d, CLS)[1]) for n, d in self.nodes.items()}
-        self.name = {n: view(d, CLS)[0] for n, d in self.nodes.items()}
+        self.lines = {n: tv.node_lines(view(d, cls)[1], attribute) for n, d in self.nodes.items()}
+        self.name = {n: view(d, cls)[0] for n, d in self.nodes.items()}
         self.blocked = set()
         self.keep = set()      # nodes that must stay in the tree (counted in the budget, never refunded)
         if exclude:
@@ -156,7 +155,7 @@ def _search(T, fixed, value, budget, starts, base=None):
     return sorted(out.items(), key=lambda kv: -kv[1])
 
 
-def node_values(build, T, rot, ref_tree, fixed, cands, workers, prev=None):
+def node_values(build, character, T, rot, ref_tree, fixed, cands, workers, prev=None):
     """value per node id: damage gained by adding the node's lines to ref_tree. Nodes already in ref_tree get the
     value of a second copy of their lines (a stand-in for what removing them would cost). prev: only re-value stat
     sets whose previous value was non-zero (others keep 0)."""
@@ -168,7 +167,7 @@ def node_values(build, T, rot, ref_tree, fixed, cands, workers, prev=None):
     if prev is not None:
         sets = {ls: ns for ls, ns in sets.items() if any(abs(prev.get(n, 0.0)) > 1e-9 for n in ns)
                 or any(n in ref_tree for n in ns)}
-    res = tv.screen(build, ref_tree, [(rot, ls) for ls in sets], workers)
+    res = tv.screen(build, ref_tree, [(rot, ls) for ls in sets], workers, character)
     base = res[tv.job_key((rot, ()), ref_tree)]['total']
     value = {}
     for ls, ns in sets.items():
@@ -178,12 +177,12 @@ def node_values(build, T, rot, ref_tree, fixed, cands, workers, prev=None):
     return value, base
 
 
-def exact(build, rots, tree):
+def exact(build, character, rots, tree):
     """Exact measures of every rotation on this tree (real tree swap), and the defence outputs."""
-    tv._init(build, sorted(tree) if tree is not None else None)
+    tv._init(build, sorted(tree) if tree is not None else None, character)
     try:
         out = {r: tv.measure(r, tv._sim(r, ())) for r in rots}
-        q = tv.W['o'].query('Shadow Assault')
+        q = tv.W['o'].query(tv.W['o'].info()['skills'][0]['name'])    # defences: the same for every skill
         return out, {k: q.get(k) for k in tv.DEF_KEYS}
     finally:
         tv.W['o'].close()
@@ -211,7 +210,7 @@ def describe(T, S, fixed, value):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('character', nargs='?', default='ShadyKith')
+    ap.add_argument('character', nargs='?', default=None, help='default: the only known character')
     ap.add_argument('--rotation', required=True, help='one or more of %s, comma-separated' % ','.join(tv.ROTATIONS))
     ap.add_argument('--weights', default=None, help='comma-separated weights per rotation (default equal)')
     g = ap.add_mutually_exclusive_group(required=True)
@@ -231,11 +230,15 @@ def main():
             ap.error('unknown rotation %s' % r)
     w = [float(x) for x in a.weights.split(',')] if a.weights else [1.0] * len(rots)
     w = {r: x / sum(w) for r, x in zip(rots, w)}
-    build = tv.R.build_for(rots, os.path.join(ROOT, 'builds', a.character + '.xml'))
-    T = Tree(a.exclude, a.keystones)
+    character = C.resolve(a.character)
+    for r in rots:
+        C.require_class(character, tv.ROTATIONS[r].cls, 'rotation %r' % r)
+    build = tv.R.build_for(rots, C.build_path(character))
+    cls, _ = C.class_info(build)
+    T = Tree(cls, C.attribute_choice(character, build), a.exclude, a.keystones)
     current = set(tv.allocated_nodes(build))
     asc = {n for n in current if n in T.nodes and T.nodes[n]['asc']}
-    start = {tv.class_start(open(tv.TREE).read(), CLS)}
+    start = {tv.class_start(open(tv.TREE).read(), cls)}
     passive = {n for n in current if n in T.nodes and not T.nodes[n]['asc']} - start
     if a.add is not None:
         fixed, budget = set(current), a.add
@@ -278,7 +281,7 @@ def main():
                                                     'a %d-node tree' % len(ref)), flush=True)
         value = {}
         for r in rots:     # combined value = weighted relative gain
-            v, base = node_values(build, T, r, ref, fixed, cands, a.workers, prev.get(r))
+            v, base = node_values(build, character, T, r, ref, fixed, cands, a.workers, prev.get(r))
             prev[r] = v
             for n, x in v.items():
                 value[n] = value.get(n, 0.0) + w[r] * x / base
@@ -292,7 +295,7 @@ def main():
         ref = sorted(S)
 
     print('\nExact simulation (real tree swaps):', flush=True)
-    cur, cur_def = exact(build, rots, None)
+    cur, cur_def = exact(build, character, rots, None)
     print('  current tree: ' + ', '.join('%s %.0f' % (r, cur[r]) for r in rots))
     seen = set()
     rows = []
@@ -301,7 +304,7 @@ def main():
             if S in seen:
                 continue
             seen.add(S)
-            m, d = exact(build, rots, S)
+            m, d = exact(build, character, rots, S)
             rows.append((sum(w[r] * (m[r] / cur[r] - 1) for r in rots), S, d, m))
     rows.sort(key=lambda r: -r[0])
     shown, uniq = set(), []

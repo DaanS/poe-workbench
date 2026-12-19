@@ -35,22 +35,30 @@ class Oracle:
         self.next_id = 1
         self.dirty = False
         self.tree = None          # None = the build's own tree, else a sorted tuple of node ids
-        self.proc_tree = None     # tree the PoB process currently has
+        self.attribute = None
+        self.proc_tree = (None, None)   # (tree, attribute) the PoB process currently has
 
-    def set_tree(self, nodes=None):
-        """Use this set of allocated node ids (incl. class start / ascendancy) for following queries; None = build's."""
+    def set_tree(self, nodes=None, attribute=None):
+        """Use this set of allocated node ids (incl. class start / ascendancy) for following queries; None = build's.
+        attribute: what newly allocated "+5 to any Attribute" nodes give (PoB's oracle default: Dexterity)."""
         self.tree = tuple(sorted(int(n) for n in nodes)) if nodes is not None else None
+        self.attribute = attribute if nodes is not None else None   # the build's own tree has its own choices
 
     def _tree_key(self):
-        return None if self.tree is None else hashlib.sha256(repr(self.tree).encode()).hexdigest()[:16]
+        if self.tree is None:
+            return None
+        attr = self.attribute
+        return hashlib.sha256((repr(self.tree) + ('' if attr in (None, 'Dexterity') else attr)).encode()).hexdigest()[:16]
 
     def _sync_tree(self):
         if not self.proc:
             self._start()
-        if self.proc_tree != self.tree:
-            self.last_tree_swap = self._ask({'op': 'tree', 'nodes': list(self.tree)} if self.tree is not None
-                                            else {'op': 'tree'})
-            self.proc_tree = self.tree
+        if self.proc_tree != (self.tree, self.attribute):
+            q = {'op': 'tree', 'nodes': list(self.tree)} if self.tree is not None else {'op': 'tree'}
+            if self.tree is not None and self.attribute:
+                q['attribute'] = self.attribute
+            self.last_tree_swap = self._ask(q)
+            self.proc_tree = (self.tree, self.attribute)
 
     def _start(self):
         cmd = ['bash', 'tools/pob_headless.sh', '--oracle', self.build] + self.base_args

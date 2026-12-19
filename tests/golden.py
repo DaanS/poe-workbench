@@ -23,7 +23,7 @@ REL = 1e-6     # deterministic: only float noise is tolerated
 
 def run(key):
     build = NECRO if R.ROTATIONS[key].needs_necrotic else BUILD
-    o = R.oracle(build, ARGS)
+    o = R.oracle(build, None, ARGS)
     try:
         sm = R.run(key, o, build)
         by_action = {}

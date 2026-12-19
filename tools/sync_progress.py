@@ -11,23 +11,25 @@ Reads (on demand only, never watches files):
 
 Writes:
   - builds/<name>.xml                      (--from-pob-save only) copy of the newest PoB save
-  - builds/scenarios/_progress.args        generated PoB config: quest rewards + enemy level (do not edit)
+  - builds/progress/<name>.args            generated PoB config: quest rewards + enemy level (do not edit)
   - builds/progress/<name>.json            what was derived and why
+  - builds/profiles/<name>.json            created with defaults on the first run (tools/sim/character.py)
 
 Quest rule: a reward counts as taken once the character has entered the area it comes from.
 GGG's character API does not include 1.0 campaign stat rewards (checked 2026-12-14: quest_stats only holds
 "Broken Boss Faces"), so PoB's import unticks them all; this file overrides that.
 
-Usage: python3 -I tools/sync_progress.py <CharacterName> [--since YYYY/MM/DD]
+Usage: python3 -I tools/sync_progress.py <CharacterName> [--since YYYY/MM/DD (default: the profile's league_start)]
 """
 import argparse, hashlib, json, os, re, shutil, sys, glob
 from datetime import datetime
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sim import character as C
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 POB_SRC = os.path.join(ROOT, 'vendor', 'pob', 'src')
 POB_BUILDS = '/mnt/c/Users/daans/Documents/Path of Building (PoE2)/Builds'
 CLIENT_TXT = '/mnt/c/Games/Steam/steamapps/common/Path of Exile 2/logs/Client.txt'
-LEAGUE_START = '2026/12/11'  # Conquerors of Wraeclast
 
 RE_LINE = re.compile(r'^(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d) \d+ [0-9a-f]+ \[(?:INFO|DEBUG) Client (\d+)\] (.*)$')
 RE_AREA = re.compile(r'^Generating level (\d+) area "([^"]+)"')
@@ -87,18 +89,51 @@ def read_log(since):
                     yield t, pid, 'slain', (sl.group(1),)
 
 
+MAX_LEVEL_GAP = 10   # an area more than this many levels above a character's level isn't theirs
+
+
 def attribute(events, areas):
-    """Assign each non-town area entry to a character: among characters seen in the same game session
-    (client PID), the one whose level at that moment is closest to the area level."""
-    level = {}             # char -> current level
-    klass = {}
-    session_chars = {}     # pid -> set of chars with events in that session
-    for t, pid, kind, d in events:
+    """Assign each non-town area entry to a character. The log has no "playing as" line, only level-ups and deaths
+    with a name, so within a game session (client PID):
+      - candidates: the characters named on either side of the entry (one if it's the same on both sides); before
+        the first or after the last named line, every character named in the session; in a session without named
+        lines, every character seen so far;
+      - characters more than MAX_LEVEL_GAP levels below the area level are dropped (unless none is left);
+      - one candidate left: "sure"; else the one whose level is closest to the area level: "guess".
+    Returns visits {char: [(time, area_id, area_level, how)]}, level, class, unassigned entries."""
+    level, klass = {}, {}
+    sessions = {}
+    for i, (t, pid, kind, d) in enumerate(events):
+        sessions.setdefault(pid, []).append(i)
+    named = {}             # event index -> char, for level / slain lines
+    for i, (t, pid, kind, d) in enumerate(events):
         if kind in ('level', 'slain'):
-            session_chars.setdefault(pid, set()).add(d[0])
-    visits = {}            # char -> list of (time, area_id, area_level)
-    unassigned = []
-    for t, pid, kind, d in events:
+            named[i] = d[0]
+    levels = {}            # char -> [(event index, level)] from level-up lines
+    for i, (t, pid, kind, d) in enumerate(events):
+        if kind == 'level':
+            levels.setdefault(d[0], []).append((i, d[2]))
+
+    def level_at(c, i):
+        """The character's level at event i: the last level-up before it, else one below the next one, else 1."""
+        before = [lv for j, lv in levels.get(c, ()) if j < i]
+        if before:
+            return before[-1]
+        after = [lv for j, lv in levels.get(c, ()) if j > i]
+        return after[0] - 1 if after else 1
+
+    prev_named, next_named = {}, {}
+    for idx in sessions.values():
+        last = None
+        for i in idx:
+            prev_named[i] = last
+            last = named.get(i, last)
+        last = None
+        for i in reversed(idx):
+            next_named[i] = last
+            last = named.get(i, last)
+    visits, unassigned = {}, []
+    for i, (t, pid, kind, d) in enumerate(events):
         if kind == 'level':
             level[d[0]] = d[2]
             klass[d[0]] = d[1]
@@ -109,12 +144,23 @@ def attribute(events, areas):
             info = areas.get(aid, {})
             if info.get('town') or info.get('hideout'):
                 continue
-            cands = session_chars.get(pid, set())
+            p, n = prev_named[i], next_named[i]
+            in_session = {named[j] for j in sessions[pid] if j in named}
+            if p and n:
+                cands = sorted({p, n})          # same character on both sides, or the switch happened in between
+            elif in_session:
+                cands = sorted(in_session)      # before the first / after the last named line: anyone in the session
+            else:
+                cands = sorted(c for c in levels if levels[c][0][0] < i) or sorted(level)   # no named line here: anyone seen so far
+            # a character doesn't enter areas far above its level (campaign areas unlock in order)
+            ok = [c for c in cands if alvl <= level_at(c, i) + MAX_LEVEL_GAP]
+            cands = ok or cands
+            how = 'sure' if len(cands) == 1 else 'guess'
             if not cands:
                 unassigned.append((t, aid, alvl))
                 continue
-            best = min(cands, key=lambda c: abs(level.get(c, 1) - alvl))
-            visits.setdefault(best, []).append((t, aid, alvl))
+            best = min(cands, key=lambda c: (abs(level_at(c, i) - alvl), c))
+            visits.setdefault(best, []).append((t, aid, alvl, how))
     return visits, level, klass, unassigned
 
 
@@ -135,18 +181,20 @@ def newest_pob_save(name):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('character')
-    ap.add_argument('--since', default=LEAGUE_START)
+    ap.add_argument('--since', default=None)
     ap.add_argument('--from-pob-save', action='store_true', help='copy the newest Windows PoB save to builds/<Name>.xml')
     args = ap.parse_args()
     name = args.character
+    C.ensure_profile(name)
+    since = args.since or C.profile(name)['league_start']
 
     areas = load_world_areas()
     quests = load_quest_rewards()
-    events = list(read_log(args.since))
+    events = list(read_log(since))
     visits, level, klass, unassigned = attribute(events, areas)
     mine = visits.get(name, [])
     norm = lambda n: re.sub(r'^the ', '', (n or '').strip().lower())  # game: "The Spires of Deshar", PoB: "Spires of Deshar"
-    visited_names = {norm(areas.get(aid, {}).get('name', aid)) for _, aid, _ in mine}
+    visited_names = {norm(areas.get(aid, {}).get('name', aid)) for _, aid, _, _ in mine}
     current = norm(areas.get(mine[-1][1], {}).get('name')) if mine else None
 
     rewards, unknown_choices = [], []
@@ -161,6 +209,10 @@ def main():
         rewards.append((var, norm(q['area']) in visited_names, q))
 
     last = mine[-1] if mine else None
+    # guesses that matter: a reward area reached only by guessed entries, or a guessed last area (enemy level)
+    sure_names = {norm(areas.get(aid, {}).get('name', aid)) for _, aid, _, how in mine if how == 'sure'}
+    guessed_rewards = [q['area'] for v, taken, q in rewards if taken and norm(q['area']) not in sure_names]
+    guessed_last = bool(last and last[3] == 'guess')
     save = newest_pob_save(name)
     out = {
         'character': name, 'class': klass.get(name), 'level_from_log': level.get(name),
@@ -170,6 +222,10 @@ def main():
         'choice_rewards_reached_unknown_choice': unknown_choices,
         'areas_visited': sorted(visited_names),
         'unassigned_area_entries': len(unassigned),
+        'guessed_area_entries': sum(1 for x in mine if x[3] == 'guess'),
+        'rewards_from_guessed_entries_only': guessed_rewards,
+        'last_area_guessed': guessed_last,
+        'other_characters_in_log': sorted(c for c in visits if c != name),
     }
 
     os.makedirs(os.path.join(ROOT, 'builds', 'progress'), exist_ok=True)
@@ -184,7 +240,7 @@ def main():
         m = re.search(r'<Build [^>]*\blevel="(\d+)"', open(dst, errors='replace').read())
         build_level = int(m.group(1)) if m else None
 
-    with open(os.path.join(ROOT, 'builds', 'scenarios', '_progress.args'), 'w') as fh:
+    with open(os.path.join(ROOT, C.progress_args_file(name)), 'w') as fh:
         fh.write('# GENERATED by tools/sync_progress.py for %s — do not edit\n' % name)
         if last:
             fh.write('# last area: %s (%s), level %d at %s\n' % (out['last_area']['name'], last[1], last[2], last[0]))
@@ -208,6 +264,13 @@ def main():
         print('   ? choice rewards reached, choice unknown (PoB default kept): %s' % ', '.join(unknown_choices))
     if unassigned:
         print('note           %d area entries could not be attributed to a character' % len(unassigned))
+    if guessed_rewards or guessed_last:
+        print('CHECK          the game log names no character for some area entries (several characters played in one '
+              'session); attributed by level:')
+        for area in guessed_rewards:
+            print('                 reward area %s: only guessed entries' % area)
+        if guessed_last:
+            print('                 last area (enemy level %d): guessed' % last[2])
 
 
 if __name__ == '__main__':

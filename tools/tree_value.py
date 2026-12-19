@@ -25,21 +25,22 @@ from sim.engine import Sim
 from sim.rules import value
 from sim.buildinfo import supports_from_build, jagged_edge_shard_cap
 from sim import rotations as R
+from sim import character as C
 
 TREE = os.path.join(ROOT, 'vendor', 'pob', 'src', 'TreeData', '1_0', 'tree.lua')
 # the shared rotations (sim/rotations.py); kept as names here for the tree tools
-ARGS, SECONDS, ROTATIONS, measure = R.ARGS, R.SECONDS, R.ROTATIONS, R.measure
-ATTRIBUTE_AS = '+5 to Dexterity'   # "+5 to any Attribute" nodes are valued as Dexterity
+SECONDS, ROTATIONS, measure = R.SECONDS, R.ROTATIONS, R.measure
 DEF_KEYS = ['Life', 'EnergyShield', 'Evasion', 'Armour', 'Mana', 'Spirit', 'FireResist', 'ColdResist',
             'LightningResist', 'ChaosResist', 'Str', 'Dex', 'Int', 'MovementSpeedMod']
 
 
-def node_lines(stats):
+def node_lines(stats, attribute='Dexterity'):
+    """A node's lines; "+5 to any Attribute" valued as `attribute` (the character's choice, character.py)."""
     out = []
     for st in stats:
         for ln in st.split(' | '):
             ln = ln.strip()
-            out.append(ATTRIBUTE_AS if ln == '+5 to any Attribute' else ln)
+            out.append('+5 to %s' % attribute if ln == '+5 to any Attribute' else ln)
     return tuple(out)
 
 
@@ -47,11 +48,12 @@ def node_lines(stats):
 W = {}
 
 
-def _init(build, tree):
+def _init(build, tree, character):
+    """Worker setup: an oracle for `build` (the character's build or a variant) on `tree` (None = the build's)."""
     W['build'] = build
     W['rec'] = []
-    W['o'] = Oracle(build, ARGS, persist=False, record=W['rec'])
-    W['o'].set_tree(tree)
+    W['o'] = R.oracle(build, character, persist=False, record=W['rec'])
+    W['o'].set_tree(tree, C.attribute_choice(character, build))
     W['base'] = {}
 
 
@@ -110,9 +112,10 @@ def _value(job):
 
 
 # ---------------- screening with a cache ----------------
-def cache_path(build):
-    o = Oracle(build, ARGS, persist=False)
-    h = hashlib.sha256((o.key + repr(SECONDS) + repr(ATTRIBUTE_AS)).encode())
+def cache_path(build, character):
+    o = R.oracle(build, character, persist=False)
+    h = hashlib.sha256((o.key + repr(SECONDS) + C.attribute_choice(character, build)
+                        + json.dumps(C.profile(character)['rules'], sort_keys=True)).encode())
     for f in sorted(os.listdir(os.path.join(ROOT, 'tools', 'sim'))) + ['../tree_value.py']:
         if f.endswith('.py'):   # simulator, rotations or this valuation changed -> new values
             h.update(open(os.path.join(ROOT, 'tools', 'sim', f), 'rb').read())
@@ -127,10 +130,10 @@ def job_key(job, tree):
     return json.dumps([job[0], list(job[1])] + ([tree_key(tree)] if tree is not None else []))
 
 
-def screen(build, tree, jobs, workers, quiet=False):
+def screen(build, tree, jobs, workers, character, quiet=False):
     """Simulate every (rotation, extra lines) job on `tree` (None = the build's tree). Returns {job_key: result};
     results are cached on disk."""
-    cpath = cache_path(build)
+    cpath = cache_path(build, character)
     cache = jsonfile.load(cpath)
     jobs = sorted(set(jobs) | {(j[0], ()) for j in jobs})
     todo = [j for j in jobs if job_key(j, tree) not in cache]
@@ -138,7 +141,7 @@ def screen(build, tree, jobs, workers, quiet=False):
         print('  screening: %d jobs, %d to compute with %d workers' % (len(jobs), len(todo), workers), flush=True)
     t0 = time.time()
     if todo:
-        with Pool(min(workers, len(todo)), initializer=_init, initargs=(build, tree)) as pool:
+        with Pool(min(workers, len(todo)), initializer=_init, initargs=(build, tree, character)) as pool:
             for i, (job, res) in enumerate(pool.imap_unordered(_value, todo, chunksize=2)):
                 cache[job_key(job, tree)] = res
                 if (i + 1) % 100 == 0 or i + 1 == len(todo):
@@ -204,22 +207,26 @@ def bfs_paths(nodes, adj, allocated, depth):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('character', nargs='?', default='ShadyKith')
+    ap.add_argument('character', nargs='?', default=None, help='default: the only known character')
     ap.add_argument('--rotation', default='all')
     ap.add_argument('--depth', type=int, default=8)
     ap.add_argument('--workers', type=int, default=max(1, (os.cpu_count() or 2) - 4))
     ap.add_argument('--top', type=int, default=40)
     ap.add_argument('--all-nodes', action='store_true', help='list small nodes too, not only notables / keystones')
     a = ap.parse_args()
-    build = os.path.join(ROOT, 'builds', a.character + '.xml')
+    character = C.resolve(a.character)
+    build = C.build_path(character)
     xml = open(build).read()
-    cls = 'Shadow'
+    cls, _ = C.class_info(build)
+    attribute = C.attribute_choice(character, build)
     allocated = [int(x) for x in re.search(r'<Spec [^>]*nodes="([^"]*)"', xml).group(1).split(',')]
     nodes = parse(TREE)
     adj = graph(nodes)
     paths = bfs_paths(nodes, adj, [n for n in allocated if n in nodes and not nodes[n]['asc']], a.depth)
-    lines_of = {n: node_lines(view(nodes[n], cls)[1]) for n in set(paths) | {x for p in paths.values() for x in p}}
+    lines_of = {n: node_lines(view(nodes[n], cls)[1], attribute) for n in set(paths) | {x for p in paths.values() for x in p}}
     rots = list(ROTATIONS) if a.rotation == 'all' else [a.rotation]
+    for r in rots:
+        C.require_class(character, ROTATIONS[r].cls, 'rotation %r' % r)
     build = R.build_for(rots, build)
 
     # jobs: every distinct single-node stat set, and every notable's whole path
@@ -231,7 +238,7 @@ def main():
         for n in targets:
             jobs.add((r, tuple(l for x in paths[n] for l in lines_of[x])))
     print('%d nodes within %d steps; %d distinct jobs over %d rotation(s)' % (len(paths), a.depth, len(jobs), len(rots)))
-    res = screen(build, None, list(jobs) + [(r, ()) for r in rots], a.workers)
+    res = screen(build, None, list(jobs) + [(r, ()) for r in rots], a.workers, character)
     jk = lambda j: job_key(j, None)
     cache = res
 

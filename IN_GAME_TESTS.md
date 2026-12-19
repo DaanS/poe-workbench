@@ -1,7 +1,11 @@
 # Things to test more accurately in-game (some time)
 
 Numbers the simulator currently takes from estimates or assumptions. Each one names the setting to change once it's
-measured: `--rule name=value` for rules in `tools/sim/rules.py`, otherwise the script option.
+measured: `--rule name=value` for rules in `tools/sim/rules.py`, otherwise the script option. Playstyle rules
+(`rules.PLAYSTYLE`) are per character: put a measured value in that character's `builds/profiles/<Name>.json`
+`rules`. Everything below is ShadyKith's (Shadow); add a section per character.
+
+## ShadyKith (Shadow / Assassin)
 
 | What | Current value | Where it's set | Why it matters |
 |---|---|---|---|

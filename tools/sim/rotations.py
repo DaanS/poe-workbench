@@ -9,31 +9,35 @@ from collections import namedtuple
 from .oracle import Oracle
 from .engine import Sim
 from .rules import value
+from . import rules
 from .buildinfo import supports_from_build, jagged_edge_shard_cap
 from . import policies as P
+from . import character as C
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-ARGS = ['@builds/scenarios/_progress.args', 'enemyIsBoss=None']   # campaign enemy level + quest rewards, no boss
 SECONDS = 30
 
 # label; policy factory; measure of a finished run (None: the rotation's damage in SECONDS); runs on the necrotic
-# variant (the build + Viper's Bite + Cobra Lash, see necrotic_variant)
-Rotation = namedtuple('Rotation', 'label policy measure needs_necrotic')
+# variant (the build + Viper's Bite + Cobra Lash, see necrotic_variant); the class it's made for
+Rotation = namedtuple('Rotation', 'label policy measure needs_necrotic cls')
 ROTATIONS = {
     'sa': Rotation('Shadow Assault boss: knives to 20 -> SA Ambush, spam SA, Crescendo repeat first, + Bloodstalker (30 s)',
-                   lambda: P.ek20_shadow_assault(True, True), None, False),
+                   lambda: P.ek20_shadow_assault(True, True), None, False, 'Shadow'),
     'viper': Rotation('Viper boss: Stealth for 20 Spectral, Blade of Night keeps Engulfed, + Bloodstalker (30 s)',
-                      lambda: P.viper_spectral20(True, True), None, False),
+                      lambda: P.viper_spectral20(True, True), None, False, 'Shadow'),
     'bon': Rotation('Trash: Shroud -> Blade of Night Ambush that kills, repeat; damage of one Ambush to its target',
-                    P.bon_oneshot, P.mean_ambush, False),
+                    P.bon_oneshot, P.mean_ambush, False, 'Shadow'),
     'necro': Rotation("Necrotic boss: Viper Strike x4 -> Viper's Bite, 1 throw -> Viper Ambush, + Bloodstalker (30 s)",
-                      lambda: P.vs_convert(True, 4), None, True),
+                      lambda: P.vs_convert(True, 4), None, True, 'Shadow'),
 }
 
 
-def oracle(build, args=None, **kw):
-    """A PoB oracle for `build` with the campaign scenario args (or `args`)."""
-    return Oracle(build, list(ARGS if args is None else args), **kw)
+def oracle(build, character, args=None, **kw):
+    """A PoB oracle for `build` (the character's own build, or a variant of it) with the character's campaign
+    progress as base args (or `args`). The character is named explicitly: a variant's file name isn't it."""
+    o = Oracle(build, list(C.oracle_args(character) if args is None else args), **kw)
+    o.character = character
+    return o
 
 
 _BUILD_INFO = {}
@@ -53,6 +57,8 @@ def make_sim(o, build, **overrides):
     poison limit, 7 knives hitting, single target (no kills), the boss Immobilised once after the first Ambush at
     10 s or later. Question scripts override what they vary (knives_hitting, kill_interval, immobilise_after=None for
     trash, extra_lines, ...)."""
+    character = getattr(o, 'character', None)
+    rules.use_character(character, C.profile(character)['rules'] if character else {})
     supports, shard_cap = _build_info(build)
     kw = dict(supports=supports, kill_interval=None, knives_hitting=7,
               shard_cap=shard_cap, poison_limits={'Viper Strike': value('viper_poison_limit')},
@@ -63,6 +69,9 @@ def make_sim(o, build, **overrides):
 
 def run(key, o, build, extra_lines=(), seconds=SECONDS, **overrides):
     """Run rotation `key` on `build` (the oracle must be for that build) and return the finished Sim."""
+    cls, _ = C.class_info(build)
+    if cls != ROTATIONS[key].cls:
+        raise C.CharacterError('rotation %r is made for a %s; %s is a %s build' % (key, ROTATIONS[key].cls, build, cls))
     sm = make_sim(o, build, extra_lines=list(extra_lines), **overrides)
     sm.run(ROTATIONS[key].policy(), seconds)
     return sm
@@ -83,7 +92,8 @@ def ensure_variant(build, out, level):
     """Write `out`: `build` + Viper's Bite and Cobra Lash at `level` (skipped if the build has them)."""
     sups = 'Magnified Area I,Brutality II'
     subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'variant_build.py'), build, out,
-                    '--add-skill', "Viper's Bite:%d:%s" % (level, sups), '--add-skill', 'Cobra Lash:%d:%s' % (level, sups)],
+                    '--add-skill', "Viper's Bite:%d:%s" % (level, sups), '--add-skill', 'Cobra Lash:%d:%s' % (level, sups),
+                    '--after', 'Viper Strike'],
                    check=True, stdout=subprocess.DEVNULL)
 
 

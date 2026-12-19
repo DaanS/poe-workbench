@@ -12,6 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from sim.oracle import Oracle
 from sim import rotations as R
+from sim import character as C
 from sim.engine import Sim
 from sim.report import footer
 from sim.rules import override, value
@@ -21,7 +22,7 @@ from sim.policies import (stealth_skill, spectral, viper_empowered_first, viper_
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('character', nargs='?', default='ShadyKith')
+    ap.add_argument('character', nargs='?', default=None, help='default: the only known character')
     ap.add_argument('--seconds', type=float, default=30)
     ap.add_argument('--knives', type=int, default=7, help='Ethereal Knives that hit the boss per throw')
     ap.add_argument('--immobilise-after', type=float, default=10.0)
@@ -31,9 +32,11 @@ def main():
     a = ap.parse_args()
     for spec in a.rule:
         override(spec)
-    build = os.path.join(ROOT, 'builds', a.character + '.xml')
+    a.character = C.resolve(a.character)
+    C.require_class(a.character, 'Shadow', 'sim_boss.py')
+    build = C.build_path(a.character)
     supports = supports_from_build(build)
-    o = R.oracle(build)
+    o = R.oracle(build, a.character)
     rotations = [
         ('Viper: empowered first, re-stealth, 1 throw, knives when empty', viper_empowered_first),
         ('Viper: Stealth for 20 Spectral Impales', viper_spectral20),

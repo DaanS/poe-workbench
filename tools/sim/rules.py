@@ -3,6 +3,11 @@
 status: "data"      = from game data in vendor/pob (gem stats, Data/Misc.lua game constants)
         "player"    = confirmed by the player
         "assumed"   = not confirmed yet; results depending on it say so
+        "profile"   = set for this character in builds/profiles/<Name>.json (PLAYSTYLE rules only)
+        "override"  = changed for one run with --rule name=value
+
+Most rules are how the game works and hold for every character. PLAYSTYLE rules describe how a character is played
+(pickup habits, fight flow); each character's profile can set its own value (use_character), else the default here.
 """
 
 RULES = {
@@ -194,7 +199,30 @@ RULES = {
 }
 
 
+# rules that describe how a character is played: per character (builds/profiles/<Name>.json "rules")
+PLAYSTYLE = {'remnant_pickup_pct', 'boss_immobilised_once', 'prey_dies_at_next_kill', 'full_life_pct'}
+DEFAULTS = {k: dict(r) for k, r in RULES.items()}
+READ = set()          # rules the simulator has read in this process (the footer lists only those)
+
+
+def use_character(name, overrides):
+    """Set PLAYSTYLE rules to the character's profile values (others to their defaults). --rule overrides win."""
+    for k in PLAYSTYLE:
+        if RULES[k]['status'] != 'override':
+            RULES[k] = dict(DEFAULTS[k])
+    for k, v in (overrides or {}).items():
+        if k not in RULES:
+            raise SystemExit('profile of %s: unknown rule %r' % (name, k))
+        if k not in PLAYSTYLE:
+            raise SystemExit('profile of %s: %r is a game rule, the same for every character (PLAYSTYLE rules: %s; '
+                             'for a what-if use --rule)' % (name, k, ', '.join(sorted(PLAYSTYLE))))
+        if RULES[k]['status'] != 'override':
+            RULES[k] = dict(DEFAULTS[k], value=v, status='profile',
+                            source='builds/profiles/%s.json (default %r: %s)' % (name, DEFAULTS[k]['value'], DEFAULTS[k]['source']))
+
+
 def value(name):
+    READ.add(name)
     return RULES[name]['value']
 
 
@@ -208,5 +236,11 @@ def override(spec):
     RULES[name] = dict(RULES[name], value=v, status='override')
 
 
-def assumed():
-    return [k for k, r in RULES.items() if r['status'] == 'assumed']
+def assumed(only_read=False):
+    """Assumed rules; only_read: only those the simulator read in this process."""
+    return [k for k, r in RULES.items() if r['status'] == 'assumed' and (not only_read or k in READ)]
+
+
+def from_profiles():
+    """Rules set by a character profile in this process (shown in reports)."""
+    return [k for k, r in RULES.items() if r['status'] == 'profile']

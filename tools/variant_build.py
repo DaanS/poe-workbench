@@ -1,6 +1,7 @@
 """Write a copy of a PoB build with extra skill gems (to ask PoB about skills you don't use yet).
 
 Usage: python3 -I tools/variant_build.py <build.xml> <out.xml> --add-skill "Gem:level[:Support,Support]" [...]
+       [--after "Skill"]   (new groups go after that skill's group; default: after the first group)
   e.g. --add-skill "Viper's Bite:7:Magnified Area I,Brutality II"
 Skills the build already has are skipped (PoB uses the player's own gem). Each added group copies the weapon-set flags of the Viper Strike group (main daggers). Gem ids come from PoB's Gems.lua.
 """
@@ -31,10 +32,18 @@ def main():
     ap.add_argument('build')
     ap.add_argument('out')
     ap.add_argument('--add-skill', action='append', default=[])
+    ap.add_argument('--after', default=None, help='insert after this skill\'s group (default: the first skill group)')
     a = ap.parse_args()
     xml = open(a.build).read()
-    i = xml.index('nameSpec="Viper Strike"')
-    s = xml.rfind('<Skill ', 0, i)
+    if a.after:
+        specs = ['nameSpec=%s' % quoteattr(a.after), 'nameSpec="%s"' % a.after.replace("'", '&apos;')]
+        found = [xml.find(x) for x in specs if x in xml]
+        if not found:
+            sys.exit('%s: no skill %r to insert after' % (a.build, a.after))
+        i = found[0]
+    else:
+        i = xml.index('<Skill ')
+    s = xml.rfind('<Skill ', 0, i + 1)
     e = xml.index('</Skill>', i) + len('</Skill>')
     head = re.match(r'<Skill [^>]*>', xml[s:e]).group(0).replace('mainActiveSkill="1"', 'mainActiveSkill="1"')
     groups, added = [], []

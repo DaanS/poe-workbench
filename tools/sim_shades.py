@@ -1,7 +1,7 @@
 """Question: to reach 3 Shades quickly, spam Shadow Assault or loop Shroud + Shadow Assault?
 
 Usage: python3 -I tools/sim_shades.py [Character] [--seconds N] [--log]
-Uses builds/<Character>.xml with builds/scenarios/_progress.args (campaign progress) as PoB base config.
+Uses builds/<Character>.xml with builds/progress/<Character>.args (campaign progress) as PoB base config.
 Fight starts fresh: no Stealth, no Shades, no Jagged Edge shards, no Impales on the target.
 """
 import os, re, sys, argparse
@@ -9,6 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from sim.oracle import Oracle
 from sim import rotations as R
+from sim import character as C
 from sim.engine import Sim
 from sim.report import footer
 from sim.rules import RULES, assumed, override
@@ -43,7 +44,7 @@ ROTATIONS = {
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('character', nargs='?', default='ShadyKith')
+    ap.add_argument('character', nargs='?', default=None, help='default: the only known character')
     ap.add_argument('--seconds', type=float, default=20)
     ap.add_argument('--log', action='store_true')
     ap.add_argument('--kill-interval', type=float, default=1.0, help='packs: seconds between kills (default 1.0)')
@@ -52,9 +53,11 @@ def main():
     for spec in a.rule:
         override(spec)
         print('rule override:', spec)
-    build = os.path.join(ROOT, 'builds', a.character + '.xml')
+    a.character = C.resolve(a.character)
+    C.require_class(a.character, 'Shadow', 'sim_shades.py')
+    build = C.build_path(a.character)
     supports = supports_from_build(build)
-    o = R.oracle(build)
+    o = R.oracle(build, a.character)
     try:
         print('Supports: Shadow Assault %s, Shroud %s' % (supports.get('Shadow Assault'), supports.get('Shroud')))
         results = []

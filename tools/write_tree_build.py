@@ -1,19 +1,28 @@
 """Write a copy of a PoB build with another passive tree (e.g. a tree_search.py result).
 
-Usage: python3 -I tools/write_tree_build.py <build.xml> <comma-separated node ids> <out.xml>
+Usage: python3 -I tools/write_tree_build.py <build.xml> <comma-separated node ids> <out.xml> [--character Name]
 
-Keeps class, ascendancy, items, skills and config. New "+5 to any Attribute" nodes become Dexterity (as in the
-search); jewel socket entries for sockets no longer allocated are dropped (that jewel then does nothing).
+Keeps class, ascendancy, items, skills and config. New "+5 to any Attribute" nodes get the character's attribute
+choice (as in the search; tools/sim/character.py; without --character: the class default); jewel socket entries for sockets no longer allocated are dropped (that jewel then does nothing).
 """
 import os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from tree_nodes import parse
+from sim import character as C
+import argparse
 TREE = os.path.join(ROOT, 'vendor', 'pob', 'src', 'TreeData', '1_0', 'tree.lua')
 
 
 def main():
-    src, ids, out = sys.argv[1], sys.argv[2], sys.argv[3]
+    ap = argparse.ArgumentParser()
+    ap.add_argument('build')
+    ap.add_argument('ids')
+    ap.add_argument('out')
+    ap.add_argument('--character', default=None)
+    a = ap.parse_args()
+    src, ids, out = a.build, a.ids, a.out
+    attr = C.attribute_choice(a.character, src)
     ids = [int(x) for x in ids.split(',') if x.strip()]
     keep = set(ids)
     nodes = parse(TREE)
@@ -29,7 +38,8 @@ def main():
         lists = [[int(v) for v in g.split(',') if v] for g in am.groups()]
         chosen = set().union(*lists)
         dex, intl, stren = ([v for v in l if v in keep] for l in lists)
-        dex += [n for n in ids if n in nodes and nodes[n]['name'] == 'Attribute' and n not in chosen]
+        new = [n for n in ids if n in nodes and nodes[n]['name'] == 'Attribute' and n not in chosen]
+        {'Dexterity': dex, 'Intelligence': intl, 'Strength': stren}[attr].extend(new)
         spec = spec.replace(am.group(0), '<AttributeOverride dexNodes="%s" intNodes="%s" strNodes="%s"/>' % (
             ','.join(map(str, sorted(dex))), ','.join(map(str, intl)), ','.join(map(str, stren))))
     open(out, 'w').write(xml[:m.start()] + spec + xml[m.end():])

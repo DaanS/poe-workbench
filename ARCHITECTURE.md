@@ -73,12 +73,25 @@ skill, then the best of several skills together, each by a full rotation run wit
 **Recordings** (`tools/clip_hud.py`, `clip_gains.py`, `sim_trash_clip.py`): the HUD's Darkness bar, Stealth and
 Stealth skill are read from fixed pixel positions; the replay calibrates per-Ambush pack size to the recorded Darkness.
 
+**Characters** (`tools/sim/character.py`, 2026-12-19). Shared: PoB and its patches, the oracle, the content-keyed
+caches, the simulator core, game rules, the search algorithms. Per character: build, profile (league start, attribute
+choice for "+5 to any Attribute" nodes, playstyle rules, PoB folder), progress args from the game log, raw imports,
+results, variants, recordings. Tools take the character name and resolve it (`character.resolve`: the only known
+character, else refuse); variant and temporary builds carry the character explicitly to the oracle (`R.oracle(build,
+character)`), never derived from a file name. Class from the build (`<Build className>`), not hard-coded.
+What is still class-specific and refuses other classes: the simulator's actions and mechanics (`Sim`: Shroud,
+Shades, Darkness, Impales, poisons; it does start on a build without Shroud), the shared rotations (`Rotation.cls`),
+the `sim_*.py` scripts and the recordings reader. A second class needs, once its build is known: its own actions and
+mechanics (a module next to `engine.py`, e.g. a `Sim` subclass), rules with sources, policies and rotations with
+their `cls`, a golden fixture, and a HUD profile if it gets recorded. `tests/multichar.py` checks the separation with a
+temporary Witch.
+
 ## 2. Inputs without typing
 
 | What | Source | How |
 |---|---|---|
-| Gear, tree, gems, level | GGG character API through PoB's own import code, headless (`tools/pob_import.lua`; PoB's client id, approved by the player 2026-12-14) | `bash tools/pob_headless.sh --import <Char>`. Fallback: `sync_progress.py --from-pob-save` (newest Windows PoB save whose `lastCharacterHash` = sha1(name)) |
-| Quest rewards | Campaign progress from Client.txt: a reward counts as taken once the character entered its area. Area entries are attributed per game session to the character whose level is closest to the area level. | `python3 -I tools/sync_progress.py <Char>` → `builds/scenarios/_progress.args`. Choice rewards keep PoB's default and are reported. |
+| Gear, tree, gems, level | GGG character API through PoB's own import code, headless (`tools/pob_import.lua`; PoB's client id, approved by the player 2026-12-14) | `bash tools/pob_headless.sh --import <Name>`. Fallback: `sync_progress.py --from-pob-save` (newest Windows PoB save whose `lastCharacterHash` = sha1(name)) |
+| Quest rewards | Campaign progress from Client.txt: a reward counts as taken once the character entered its area. Area entries are attributed per game session (client PID) from the named level-up / death lines around them: the same character on both sides = theirs; otherwise the characters named nearby (or in the session), minus those more than 10 levels below the area, then the closest level ("guess", counted and flagged). | `python3 -I tools/sync_progress.py <Name>` → `builds/progress/<Name>.args`. Choice rewards keep PoB's default and are reported. |
 | Area / enemy level | Client.txt `Generating level N area "X"` lines (the log also has chat; only these lines and level-up/death lines are read) | same script |
 | How the player actually plays trash | A screen recording (the player records it); `tools/clip_hud.py` reads the Darkness/Rage bar, Stealth and the Stealth skill used from the HUD | scenario file for `tools/sim_trash_clip.py` (built 2026-12-18) |
 | In-game numbers to validate PoB | Steam's per-game screenshot folder (F12 in game) | **planned, not built** |
@@ -97,6 +110,9 @@ Done:
 - Inputs: direct import + refresh script, progress sync, recordings of trash play (2026-12-18).
 - Oracle + cache (atomic writes; PoB's error output shown when it dies), simulator core, rules with status.
 - One rotation table + simulator setup (`sim/rotations.py`), regression test (`tests/golden.py`), PoB patches backed
+  Multi-character support: profiles, per-character progress / results / variants / recordings, class from the build,
+  per-character playstyle rules, game-log attribution for several characters per session, class guards,
+  `tests/multichar.py` (2026-12-19).
   up as a replayable series (`patches/pob/`) (2026-12-19, from the architecture review).
 - Mechanics: Darkness, Rage (shared bar), Impales / Spectral / shards / Weak Points, poisons and Necrotic Poison
   (Viper's Bite, Cobra Lash, Lethal Venom, Necrosectomy, Instilled Venom), Shade echoes and dashes, Viper Strike

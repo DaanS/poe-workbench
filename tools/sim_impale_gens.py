@@ -12,6 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from sim.oracle import Oracle
 from sim import rotations as R
+from sim import character as C
 from sim.engine import Sim
 from sim.report import footer
 from sim.rules import RULES, assumed, override, value
@@ -20,16 +21,18 @@ from sim.buildinfo import supports_from_build, jagged_edge_shard_cap
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('character', nargs='?', default='ShadyKith')
+    ap.add_argument('character', nargs='?', default=None, help='default: the only known character')
     ap.add_argument('--seconds', type=float, default=30)
     ap.add_argument('--swap', type=float, default=0.3, help='weapon swap time for the trap (s), assumed')
     ap.add_argument('--rule', action='append', default=[])
     a = ap.parse_args()
     for spec in a.rule:
         override(spec)
-    build = os.path.join(ROOT, 'builds', a.character + '.xml')
+    a.character = C.resolve(a.character)
+    C.require_class(a.character, 'Shadow', 'sim_impale_gens.py')
+    build = C.build_path(a.character)
     supports = supports_from_build(build)
-    o = R.oracle(build)
+    o = R.oracle(build, a.character)
     mk = lambda **kw: R.make_sim(o, build, **kw)
     try:
         # ---------------- Part 1: per use ----------------

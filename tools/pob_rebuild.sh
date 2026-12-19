@@ -13,12 +13,12 @@ pob="$root/vendor/pob"
 G() { git -C "$pob" -c user.name=local -c user.email=local@localhost "$@"; }
 
 finish() {
-  bash "$root/tools/pob_headless.sh" "$root/builds/ShadyKith.xml" --regenerate-mod-cache >/dev/null
+  bash "$root/tools/pob_headless.sh" "$root/tests/fixtures/ShadyKith-lvl57.xml" --regenerate-mod-cache >/dev/null
   if ! G diff --quiet -- src/Data/ModCache.lua; then
     G commit -q src/Data/ModCache.lua -m "LOCAL: regenerate ModCache after rebuilding from patches/pob"
   fi
   echo "local-integration rebuilt: $(G log --oneline -1)"
-  echo "check: bash tools/pob_headless.sh builds/ShadyKith.xml --coverage"
+  echo "check: bash tools/pob_headless.sh builds/<Character>.xml --coverage   (each character)"
 }
 if [ "${1:-}" = "--finish" ]; then finish; exit 0; fi
 

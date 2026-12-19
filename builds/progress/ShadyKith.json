@@ -1,14 +1,14 @@
 {
   "character": "ShadyKith",
   "class": "Assassin",
-  "level_from_log": 57,
+  "level_from_log": 59,
   "pob_save": "/mnt/c/Users/daans/Documents/Path of Building (PoE2)/Builds/1.0 BABY!/ShadyKith respec79 SA+BoN lvl56 v2.xml",
-  "pob_save_mtime": "2026-12-18T23:34:04.181896",
+  "pob_save_mtime": "2026-12-19T04:00:48.421190",
   "last_area": {
-    "time": "2026/12/19 01:33:24",
-    "id": "G5_5",
-    "name": "Plaza of Patrons",
-    "level": 55
+    "time": "2026/12/19 16:23:28",
+    "id": "G5_8_1",
+    "name": "The Hallowed Tombs",
+    "level": 56
   },
   "rewards": [
     {
@@ -77,6 +77,7 @@
     "azak village",
     "bandit caravan",
     "black chambers",
+    "blighted crypt",
     "bone pits",
     "buried shrines",
     "cemetery of the eternals",
@@ -90,15 +91,19 @@
     "drowned city",
     "embattled tribe",
     "enslavement quarry",
+    "eternal pantheon",
     "excavation",
     "eye of hinekora",
     "foreboding village",
     "forest outpost",
     "fortified gate",
     "freythorn",
+    "gardens of cecilia",
+    "grand arena",
     "grelwood",
     "grim tangle",
     "halani gates",
+    "hallowed tombs",
     "halls of the dead",
     "heart of the tribe",
     "hunting grounds",
@@ -135,7 +140,6 @@
     "plunder's point",
     "raider village",
     "red vale",
-    "riverbank",
     "sacred temple",
     "sandswept marsh",
     "serpent clan stronghold",
@@ -161,5 +165,12 @@
     "well of souls",
     "whakapanu island"
   ],
-  "unassigned_area_entries": 0
+  "unassigned_area_entries": 0,
+  "guessed_area_entries": 3,
+  "rewards_from_guessed_entries_only": [],
+  "last_area_guessed": false,
+  "other_characters_in_log": [
+    "BloodyKith",
+    "SerKith"
+  ]
 }

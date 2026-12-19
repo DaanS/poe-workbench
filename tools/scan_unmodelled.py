@@ -6,13 +6,15 @@ plus the class's ascendancy notables, and classifies each line:
   sim      the simulator reads it        none     ignored by both
 Only lines touching our mechanics (keywords below) are shown unless --all.
 
-Usage: python3 -I tools/scan_unmodelled.py [--class Shadow] [--ascendancy Assassin] [--depth 25] [--all]
+Usage: python3 -I tools/scan_unmodelled.py [Character] [--class X] [--ascendancy Y] [--depth 25] [--all]
+(class and ascendancy default to the character's; KEYWORDS are the Shadow's mechanics: use --all for other builds)
 """
 import os, re, sys, argparse, subprocess, tempfile
 from collections import deque
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from tree_nodes import parse, view
+from sim import character as C
 
 TREE = os.path.join(ROOT, 'vendor', 'pob', 'src', 'TreeData', '1_0', 'tree.lua')
 KEYWORDS = r'shade|impal|stealth|ambush|darkness|rage|poison|dagger|engulf|projectile|cooldown|high alert|prey|' \
@@ -32,11 +34,16 @@ def class_start(txt, cls):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--class', dest='cls', default='Shadow')
-    ap.add_argument('--ascendancy', default='Assassin')
+    ap.add_argument('character', nargs='?', default=None, help='default: the only known character')
+    ap.add_argument('--class', dest='cls', default=None, help="default: the character's class")
+    ap.add_argument('--ascendancy', default=None, help="default: the character's ascendancy")
     ap.add_argument('--depth', type=int, default=25)
     ap.add_argument('--all', action='store_true', help='show every ignored line, not only mechanic-related ones')
     a = ap.parse_args()
+    a.character = C.resolve(a.character)
+    build = C.build_path(a.character)
+    cls, asc = C.class_info(build)
+    a.cls, a.ascendancy = a.cls or cls, a.ascendancy or asc
     nodes = parse(TREE)
     start = class_start(open(TREE).read(), a.cls)
     adj = {}
@@ -66,7 +73,7 @@ def main():
         f.write('\n'.join(lines) + '\n')
         path = f.name
     try:
-        out = subprocess.run(['bash', 'tools/pob_headless.sh', 'builds/ShadyKith.xml', '--parse-file=' + path],
+        out = subprocess.run(['bash', 'tools/pob_headless.sh', build, '--parse-file=' + path],
                              cwd=ROOT, capture_output=True, text=True).stdout
     finally:
         os.unlink(path)

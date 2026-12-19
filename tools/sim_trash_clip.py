@@ -22,19 +22,19 @@ Measure: damage of each Blade of Night Ambush (main hit + Shade echoes) to its t
 Known bias (2026-12-18): the per-Ambush calibration credits the Impale support with 7-9 Darkness per Ambush; an A/B
 pair of recordings (tools/clip_gains.py) measured 0-4. Prefer measured A/B differences for the Impale support.
 
-Usage: python3 -I tools/sim_trash_clip.py [scenario.json] [--character ShadyKith] [--list] [--log]
+Usage: python3 -I tools/sim_trash_clip.py scenario.json [--character Name] [--list] [--log]
 """
 import os, sys, json, argparse, tempfile, re
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from sim.oracle import Oracle
 from sim import rotations as R
+from sim import character as C
 from sim.engine import Sim
 from sim.rules import value
 from sim.buildinfo import supports_from_build, jagged_edge_shard_cap
 import support_search as ss
 
-ARGS = R.ARGS
 GRIM_COUNT_AS = {11: 13, 12: 14, 13: 15, 14: 16, 15: 17, 16: 18, 17: 19, 18: 20}   # gem level -> % (Gems data)
 OATH = ['Collect all Remnants in your Presence when Stealth breaks', 'Remnants you create have 20% increased effect']
 
@@ -107,8 +107,8 @@ def new_sim(o, path, lines=()):
     return R.make_sim(o, path, immobilise_after=None, extra_lines=list(lines))     # trash: enemies die, none Immobilised
 
 
-def run(path, amb, enemies, kills, new_pack, end, lines=(), dk0=0.0):
-    o = Oracle(path, ARGS, persist=False)
+def run(path, character, amb, enemies, kills, new_pack, end, lines=(), dk0=0.0):
+    o = R.oracle(path, character, persist=False)
     try:
         return replay(new_sim(o, path, lines), amb, enemies, kills, new_pack, end, dk0)
     finally:
@@ -128,8 +128,8 @@ def summary(rows):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('scenario', nargs='?', default=os.path.join(ROOT, 'builds', 'scenarios', 'trash-clip-20261218.json'))
-    ap.add_argument('--character', default='ShadyKith')
+    ap.add_argument('scenario', help='a recording read by clip_hud.py, e.g. builds/scenarios/trash-clip-20261218.json')
+    ap.add_argument('--character', default=None, help="default: the recording's character")
     ap.add_argument('--new-pack', type=float, default=5.0, help='gap (s) after which the next Ambush is on a fresh pack')
     ap.add_argument('--grim-level', type=int, default=13)
     ap.add_argument('--kills', type=int, default=3, help='Engulfed kills (remnants) per Ambush (estimate from recordings)')
@@ -138,7 +138,9 @@ def main():
     sc = json.load(open(a.scenario))
     amb, end = sc['ambushes'], sc['end']
     dk0 = sc['frames'][0][1] if sc.get('frames') else 0.0
-    build = os.path.join(ROOT, 'builds', a.character + '.xml')
+    a.character = C.resolve(a.character or sc.get('character'))
+    C.require_class(a.character, 'Shadow', 'sim_trash_clip.py')
+    build = C.build_path(a.character)
     base = open(build).read()
     bon = ss.current_supports(base, 'Blade of Night')
     print('Scenario: %s, %.0f-%.0f s: %d Ambushes; HUD Darkness at Ambush: mean %.1f, %d at the cap, %d below 3' % (
@@ -148,11 +150,11 @@ def main():
 
     refills(sc)
     one = [1.0] * len(amb)
-    rows1, _ = run(build, amb, one, a.kills, a.new_pack, end, dk0=dk0)
+    rows1, _ = run(build, a.character, amb, one, a.kills, a.new_pack, end, dk0=dk0)
     # Engulfed enemies the Shade echoes still find, per Ambush: the HUD refill (minus remnants) / refill with 1 enemy
     E = [min(10.0, max(0.0, (r['refill'] - r['remnant_gain']) / r['impale_gain'])) if r['impale_gain'] > 0 else 0.0
          for r in rows1]
-    rows, granted = run(build, amb, E, a.kills, a.new_pack, end, dk0=dk0)
+    rows, granted = run(build, a.character, amb, E, a.kills, a.new_pack, end, dk0=dk0)
     s = summary(rows)
     print('\nCalibration: per Ambush, the Engulfed enemies the Shade echoes still hit, from how fast the HUD refills '
           '(KILLS=%d remnant(s) per Ambush assumed): mean %.1f; 0 for %d of %d Ambushes (the pack was dead)' % (
@@ -186,7 +188,7 @@ def main():
     ref = None
     try:
         for label, path, lines in variants:
-            rows, _ = run(path, amb, E, a.kills, a.new_pack, end, lines, dk0)
+            rows, _ = run(path, a.character, amb, E, a.kills, a.new_pack, end, lines, dk0)
             s = summary(rows)
             ref = ref or s
             print('  %-46s %8.0f %+7.1f%% %9.0f %8.1f %5d/%d' % (label, s['dmg'], 100 * (s['dmg'] / ref['dmg'] - 1), s['low'],

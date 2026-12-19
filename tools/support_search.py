@@ -4,14 +4,13 @@ Candidates: support gems of tier 1..--max-tier (default 3: what a level-3 uncut 
 gems, that PoB applies to the skill (checked through PoB's own support/skill-type rules). Each skill keeps its number
 of support sockets from the build (--sockets overrides); one support per category (gemFamily) per skill (game rule).
 
-Steps, all on the full rotation (default: the Viper's Bite loop, sim_necrotic's "Viper Strike x4 -> Viper's Bite",
-30 s boss, + Bloodstalker):
+Steps, all on the full --rotation (one of the shared rotations, tools/sim/rotations.py):
   1. singles: each candidate alone on one skill (other skills keep their current supports)
   2. pairs (or the socket count): every combination of the --top best singles, per skill
   3. joint: the best --joint combinations of each skill together
 
-Usage: python3 -I tools/support_search.py [Character] [--skills "Viper Strike,Viper's Bite"] [--max-tier 3]
-       [--rotation necro|viper|bon|sa] [--top 8] [--joint 3] [--workers W]
+Usage: python3 -I tools/support_search.py [Character] --skills "Viper Strike,Viper's Bite" --rotation necro|viper|bon|sa
+       [--max-tier 3] [--top 8] [--joint 3] [--workers W]
 """
 import os, re, sys, argparse, itertools, tempfile, shutil
 from multiprocessing import get_context
@@ -22,10 +21,11 @@ from sim.oracle import Oracle
 from sim.engine import Sim
 from sim.rules import value
 from sim import rotations as R
+from sim import character as C
 from variant_build import gem_xml
 
 GEMS = os.path.join(ROOT, 'vendor', 'pob', 'src', 'Data', 'Gems.lua')
-ARGS, SECONDS = R.ARGS, R.SECONDS
+SECONDS = R.SECONDS
 _A = {'&apos;': "'", '&quot;': '"'}
 
 
@@ -71,8 +71,8 @@ def current_supports(xml, skill):
 W = {}
 
 
-def _init(base_xml, tmpdir, rot):
-    W.update(base=base_xml, tmp=tmpdir, rot=rot)
+def _init(base_xml, tmpdir, rot, character):
+    W.update(base=base_xml, tmp=tmpdir, rot=rot, char=character)
 
 
 def _run(job):
@@ -83,7 +83,7 @@ def _run(job):
     fd, path = tempfile.mkstemp(suffix='.xml', dir=W['tmp'])
     with os.fdopen(fd, 'w') as f:
         f.write(xml)
-    o = Oracle(path, ARGS, persist=False)
+    o = R.oracle(path, W['char'], persist=False)
     try:
         sm = R.make_sim(o, path)
         # supports that give the skill a cooldown (Hourglass): the rotations don't wait for cooldowns on these skills
@@ -100,7 +100,7 @@ def _run(job):
         os.unlink(path)
 
 
-def compatible(base_xml, skills, cands, tmpdir):
+def compatible(base_xml, skills, cands, tmpdir, character):
     """{skill: [support names PoB applies to it]}: one build with a group per (skill, candidate)."""
     xml = base_xml
     groups = []
@@ -114,7 +114,7 @@ def compatible(base_xml, skills, cands, tmpdir):
     xml = xml[:e] + ''.join('\n\t\t\t' + g for g in groups) + xml[e:]
     path = os.path.join(tmpdir, 'compat.xml')
     open(path, 'w').write(xml)
-    o = Oracle(path, ARGS, persist=False)
+    o = R.oracle(path, character, persist=False)
     try:
         info = o.info()
     finally:
@@ -130,16 +130,18 @@ def compatible(base_xml, skills, cands, tmpdir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('character', nargs='?', default='ShadyKith')
-    ap.add_argument('--skills', default="Viper Strike,Viper's Bite")
+    ap.add_argument('character', nargs='?', default=None, help='default: the only known character')
+    ap.add_argument('--skills', required=True, help='comma-separated skill names, e.g. "Viper Strike,Viper\'s Bite"')
     ap.add_argument('--max-tier', type=int, default=3)
-    ap.add_argument('--rotation', default='necro', choices=list(R.ROTATIONS))
+    ap.add_argument('--rotation', required=True, choices=list(R.ROTATIONS))
     ap.add_argument('--sockets', type=int, default=None, help='support sockets per skill (default: from the build)')
     ap.add_argument('--top', type=int, default=8)
     ap.add_argument('--joint', type=int, default=3)
     ap.add_argument('--workers', type=int, default=max(1, (os.cpu_count() or 2) - 4))
     a = ap.parse_args()
-    build = R.build_for([a.rotation], os.path.join(ROOT, 'builds', a.character + '.xml'))
+    a.character = C.resolve(a.character)
+    C.require_class(a.character, R.ROTATIONS[a.rotation].cls, 'rotation %r' % a.rotation)
+    build = R.build_for([a.rotation], C.build_path(a.character))
     base = open(build).read()
     skills = [x.strip() for x in a.skills.split(',')]
     cands = candidates(a.max_tier)
@@ -159,12 +161,12 @@ def main():
     try:
         print('Rotation: %s' % label)
         print('Candidates: %d support gems of tier 1-%d (no lineage gems)' % (len(cands), a.max_tier))
-        comp = compatible(base, skills, cands, tmp)
+        comp = compatible(base, skills, cands, tmp, a.character)
         for k in skills:
             print('  %s: %d sockets%s, now: %s; %d candidates PoB applies to it' % (
                 k, sockets[k], sock_note, ', '.join(cur[k]) or 'none', len(comp[k])))
         ctx = get_context('forkserver')
-        with ctx.Pool(a.workers, initializer=_init, initargs=(base, tmp, a.rotation)) as pool:
+        with ctx.Pool(a.workers, initializer=_init, initargs=(base, tmp, a.rotation, a.character)) as pool:
             def run(jobs):
                 return {j: (d, p, n) for j, d, p, n in pool.imap_unordered(_run, jobs)}
 

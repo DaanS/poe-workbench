@@ -158,11 +158,15 @@ class Sim:
             self.impales.append((stored, spectral))
         # Shroud cooldown uses (extra_lines go to PoB too: cooldown recovery lines from tested nodes)
         self.extra_lines = list(extra_lines)
-        sh = self.o.query('Shroud', **self._static_cfg())
-        self.shroud_max = int(sh.get('skillData', {}).get('storedUses') or 1)
-        if 'Second Wind I' in supports.get('Shroud', ()):
-            self.shroud_max *= value('second_wind_uses')
-        self.shroud_cd = shroud_cooldown or sh['Cooldown']
+        self.skills = {sk['name'] for sk in self.o.info()['skills']}
+        if 'Shroud' in self.skills:
+            sh = self.o.query('Shroud', **self._static_cfg())
+            self.shroud_max = int(sh.get('skillData', {}).get('storedUses') or 1)
+            if 'Second Wind I' in supports.get('Shroud', ()):
+                self.shroud_max *= value('second_wind_uses')
+            self.shroud_cd = shroud_cooldown or sh['Cooldown']
+        else:                          # a build without Shroud: never in Stealth from it
+            self.shroud_max, self.shroud_cd = 0, shroud_cooldown
         self.shroud_uses = self.shroud_max
         self.shroud_ready_at = None
         self.shade_peak_at = {}
@@ -473,7 +477,8 @@ class Sim:
         if RULES['rage_max']['status'] == 'override':       # --rule rage_max=0 turns Rage off
             self.rage_max = value('rage_max')
         else:
-            self.rage_max = (self.o.query('Shroud', **self._static_cfg()).get('MaximumRage') or value('rage_max')) if self.rage_on_hit else 0
+            any_skill = 'Shroud' if 'Shroud' in self.skills else info['skills'][0]['name']   # a player stat: any skill
+            self.rage_max = (self.o.query(any_skill, **self._static_cfg()).get('MaximumRage') or value('rage_max')) if self.rage_on_hit else 0
         self.rage_peak = 0.0
         self.rage_seconds = 0.0
 

@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # Refresh a character before any analysis: import from GGG (gear, tree, gems, level), sync quest rewards and enemy
 # level from the game log, then print a short summary and what changed since the last refresh.
-# Usage: bash tools/refresh.sh [CharacterName]   (default ShadyKith)
+# Usage: bash tools/refresh.sh [CharacterName]   (default: the only known character; a new name adds a character)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(dirname "$here")"
-name="${1:-ShadyKith}"
+if [ -n "${1:-}" ]; then
+  name="$1"
+else
+  name="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from sim import character as C; print(C.resolve())' "$here")" || exit 1
+fi
 build="$root/builds/$name.xml"
 prev="$root/builds/raw/$name-previous.xml"
 log="$root/builds/raw/$name-import.log"

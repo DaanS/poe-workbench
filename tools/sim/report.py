@@ -1,5 +1,5 @@
 """Shared report lines for the question scripts."""
-from .rules import RULES, assumed, value
+from .rules import RULES, assumed, value, from_profiles
 
 
 def footer(sim, extra_assumptions=()):
@@ -19,8 +19,10 @@ def footer(sim, extra_assumptions=()):
         print('  read from build: ' + ln)
     for ln in sim.darkness_ignored:
         print('  NOT modelled: ' + ln)
-    print('Assumed rules (not yet confirmed):')
-    for k in assumed():
+    for k in from_profiles():
+        print('Character rule: %s = %r (%s)' % (k, RULES[k]['value'], RULES[k]['source']))
+    print('Assumed rules these numbers used (not yet confirmed):')
+    for k in assumed(only_read=True):
         print('  - %s: %s' % (k, RULES[k]['source']))
     for ln in extra_assumptions:
         print('  - ' + ln)

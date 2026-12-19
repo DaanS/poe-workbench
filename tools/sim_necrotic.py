@@ -19,6 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from sim.oracle import Oracle
 from sim import rotations as R
+from sim import character as C
 from sim.engine import Sim
 from sim.report import footer
 from sim.rules import override, value
@@ -36,7 +37,7 @@ INSTILLED = ['15% increased Poison Duration', '10% chance to Wither on Hit for 4
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('character', nargs='?', default='ShadyKith')
+    ap.add_argument('character', nargs='?', default=None, help='default: the only known character')
     ap.add_argument('--seconds', type=float, default=30)
     ap.add_argument('--knives', type=int, default=7)
     ap.add_argument('--gem-level', type=int, default=None,
@@ -48,14 +49,16 @@ def main():
     a = ap.parse_args()
     for spec in a.rule:
         override(spec)
-    base = os.path.join(ROOT, 'builds', a.character + '.xml')
+    a.character = C.resolve(a.character)
+    C.require_class(a.character, 'Shadow', 'sim_necrotic.py')
+    base = C.build_path(a.character)
     os.makedirs(os.path.join(ROOT, 'builds', 'variants'), exist_ok=True)
     build = os.path.join(ROOT, 'builds', 'variants', a.character + '-necrotic.xml')
     if a.gem_level is None:
         a.gem_level = viper_level(base)
     ensure_variant(base, build, a.gem_level)
     supports = supports_from_build(build)
-    o = R.oracle(build)
+    o = R.oracle(build, a.character)
     rotations = [
         ('Reference: Viper empowered first (best Viper so far)', viper_empowered_first, ()),
         ('Reference: Shadow Assault guide, Crescendo repeat first', lambda bs: ek20_shadow_assault(bs, True), ()),
