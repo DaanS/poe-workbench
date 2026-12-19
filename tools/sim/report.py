@@ -1,0 +1,26 @@
+"""Shared report lines for the question scripts."""
+from .rules import RULES, assumed, value
+
+
+def footer(sim, extra_assumptions=()):
+    """What the numbers include from the build (Darkness), then every assumed rule they depend on."""
+    print('\n' + sim.darkness_summary())
+    print(sim.rage_summary())
+    if sim.t > 0 and value('crit_recently_tracked'):
+        print('Chance of no Critical Hit in the past 4 s, averaged over the fight: %.0f%%' % (100 * sim.crit_q_seconds / sim.t))
+    for ln in sim.build_lines_used:
+        print('  read from build: ' + ln)
+    if sim.chance_triggers:
+        print('Chance-based effects (counted at expected value): ' + ', '.join(
+            '%s ~%.1f triggers' % kv for kv in sim.chance_triggers.items()))
+    print('Eye for Trouble etc.: enemies are High Alert for %.0f s after you enter Stealth (PoB applies the damage)'
+          % RULES['high_alert_duration_s']['value'])
+    for ln in sim.darkness_lines:
+        print('  read from build: ' + ln)
+    for ln in sim.darkness_ignored:
+        print('  NOT modelled: ' + ln)
+    print('Assumed rules (not yet confirmed):')
+    for k in assumed():
+        print('  - %s: %s' % (k, RULES[k]['source']))
+    for ln in extra_assumptions:
+        print('  - ' + ln)

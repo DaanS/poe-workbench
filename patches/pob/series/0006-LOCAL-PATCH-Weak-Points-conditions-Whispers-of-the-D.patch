@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: local <local@localhost>
+Date: Sat, 19 Dec 2026 13:24:35 +0100
+Subject: [PATCH 6/9] LOCAL PATCH: Weak Points conditions, Whispers of the
+ Damned empower
+
+From local-integration commit c4382683066e07ce99c29d8066948a8de9d297ea.
+---
+ src/Data/Skills/act_int.lua   |  6 ++++++
+ src/Modules/ConfigOptions.lua | 10 ++++++++++
+ src/Modules/ModParser.lua     |  3 +++
+ 3 files changed, 19 insertions(+)
+
+diff --git a/src/Data/Skills/act_int.lua b/src/Data/Skills/act_int.lua
+index fd0627d4..351cb62a 100644
+--- a/src/Data/Skills/act_int.lua
++++ b/src/Data/Skills/act_int.lua
+@@ -32280,6 +32280,12 @@ skills["WhispersOfTheDamnedPlayer"] = {
+ 			label = "Whispers of the Damned",
+ 			incrementalEffectiveness = 0.054999999701977,
+ 			statDescriptionScope = "whispers_of_the_damned",
++			statMap = {
++				-- LOCAL PATCH: "Empowered Attacks Gain {0}% of damage as extra Chaos damage"; gated by config "Whispers of the Damned: is the Attack Empowered?"
++				["dark_whispers_cry_gain_all_damage_%_as_chaos"] = {
++					mod("DamageGainAsChaos", "BASE", nil, ModFlag.Attack, 0, { type = "GlobalEffect", effectType = "Buff", effectName = "Whispers of the Damned" }, { type = "Condition", var = "WhispersOfTheDamnedEmpowered" }),
++				},
++			},
+ 			baseFlags = {
+ 			},
+ 			constantStats = {
+diff --git a/src/Modules/ConfigOptions.lua b/src/Modules/ConfigOptions.lua
+index 8ac959bf..febf062c 100644
+--- a/src/Modules/ConfigOptions.lua
++++ b/src/Modules/ConfigOptions.lua
+@@ -1622,6 +1622,16 @@ Huge sets the radius to 11.
+ 	{ var = "multiplierBlockedPast10Sec", type = "count", label = "Number of times you've Blocked in the past 10s", ifMult = "BlockedPast10Sec", apply = function(val, modList, enemyModList)
+ 		modList:NewMod("Multiplier:BlockedPast10Sec", "BASE", val, "Config", { type = "Condition", var = "Combat" })
+ 	end },
++	-- LOCAL PATCH: Weak Points and Whispers of the Damned conditions
++	{ var = "conditionExtractedImpalePast8Sec", type = "check", label = "Extracted Impale in the past 8 seconds?", ifCond = "ExtractedImpalePast8Sec", apply = function(val, modList, enemyModList)
++		modList:NewMod("Condition:ExtractedImpalePast8Sec", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
++	end },
++	{ var = "conditionInflictedDamagingAilmentPast8Sec", type = "check", label = "Inflicted a Damaging Ailment in the past 8 seconds?", ifCond = "InflictedDamagingAilmentPast8Sec", apply = function(val, modList, enemyModList)
++		modList:NewMod("Condition:InflictedDamagingAilmentPast8Sec", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
++	end },
++	{ var = "conditionWhispersOfTheDamnedEmpowered", type = "check", label = "Is the Attack Empowered by Whispers of the Damned?", ifSkill = "Whispers of the Damned", apply = function(val, modList, enemyModList)
++		modList:NewMod("Condition:WhispersOfTheDamnedEmpowered", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
++	end },
+ 	{ var = "conditionImpaledRecently", type = "check", ifCond = "ImpaledRecently", label = "Impaled an enemy recently?", apply = function(val, modList, enemyModLIst)
+ 		modList:NewMod("Condition:ImpaledRecently", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+ 	end },
+diff --git a/src/Modules/ModParser.lua b/src/Modules/ModParser.lua
+index 44d3b66d..ef234925 100644
+--- a/src/Modules/ModParser.lua
++++ b/src/Modules/ModParser.lua
+@@ -1961,6 +1961,9 @@ local modTagList = {
+ 	["if you[' ]h?a?ve crit in the past 8 seconds"] = { tag = { type = "Condition", var = "CritInPast8Sec" } },
+ 	["if you[' ]h?a?ve dealt a crit in the past 8 seconds"] = { tag = { type = "Condition", var = "CritInPast8Sec" } },
+ 	["if you[' ]h?a?ve dealt a critical hit in the past 8 seconds"] = { tag = { type = "Condition", var = "CritInPast8Sec" } },
++	-- LOCAL PATCH: Weak Points (Shadow) conditions
++	["if your hits have extracted impale in the past 8 seconds"] = { tag = { type = "Condition", var = "ExtractedImpalePast8Sec" } },
++	["if you[' ]h?a?ve inflicted a damaging ailment in the past 8 seconds"] = { tag = { type = "Condition", var = "InflictedDamagingAilmentPast8Sec" } },
+ 	["if you haven't crit recently"] = { tag = { type = "Condition", var = "CritRecently", neg = true } },
+ 	["if you haven't dealt a critical hit recently"] = { tag = { type = "Condition", var = "CritRecently", neg = true } },
+ 	["if you[' ]h?a?ve dealt a non%-critical hit recently"] = { tag = { type = "Condition", var = "NonCritRecently" } },

@@ -1,0 +1,21 @@
+# Campaign, sustained fighting against a normal enemy (not the Ambush opener).
+# Usage: bash tools/pob_headless.sh builds/<Char>.xml @builds/scenarios/_progress.args @builds/scenarios/campaign-sustained.args
+# Enemy level and quest rewards come from _progress.args (tools/sync_progress.py).
+
+# Enemy: PoB 1.0 defaults to a level-82 pinnacle boss; override for campaign packs.
+enemyIsBoss=None
+
+
+# Jagged Edge: shards from extracting Impales. ASSUMPTION: at max (7 at gem level 6) in sustained fights.
+jaggedEdgeShards=7
+
+# Impale: Ethereal Knives applies, melee hits extract. ASSUMPTION: an Impale is available on every eligible hit.
+impaleSourceSkill=Ethereal Knives
+impaleUptime=100
+
+# Weak Points (tree): both conditions hold while the impale loop / poisons are running.
+conditionExtractedImpalePast8Sec=true
+conditionInflictedDamagingAilmentPast8Sec=true
+
+# Not ambushing: the Ambush opener is a separate scenario (campaign-opener.args).
+conditionAmbushing=false

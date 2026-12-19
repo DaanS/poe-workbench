@@ -1,0 +1,223 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: local <local@localhost>
+Date: Sat, 19 Dec 2026 13:24:35 +0100
+Subject: [PATCH 3/9] PR #2770: Add support for Ambushing modifiers
+
+Upstream PR https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/2770, head 05b33a4d1de829bf95621ec822aa8173b5b4dcb6, merged into local-integration as bc6ff372a395198316b57e9832324b4366861e0a (diff against the first parent, so it includes the merge's conflict resolution).
+---
+ spec/System/TestAmbushing_spec.lua | 140 +++++++++++++++++++++++++++++
+ src/Modules/CalcOffence.lua        |  10 +--
+ src/Modules/ConfigOptions.lua      |   3 +
+ src/Modules/ModParser.lua          |   8 ++
+ 4 files changed, 156 insertions(+), 5 deletions(-)
+ create mode 100644 spec/System/TestAmbushing_spec.lua
+
+diff --git a/spec/System/TestAmbushing_spec.lua b/spec/System/TestAmbushing_spec.lua
+new file mode 100644
+index 00000000..78df967b
+--- /dev/null
++++ b/spec/System/TestAmbushing_spec.lua
+@@ -0,0 +1,140 @@
++describe("TestAmbushing", function()
++	before_each(function()
++		newBuild()
++		runCallback("OnFrame")
++	end)
++
++	local function recalc(customMods)
++		if customMods ~= nil then
++			build.configTab.input.customMods = customMods
++		end
++		build.configTab:BuildModList()
++		build.buildFlag = true
++		runCallback("OnFrame")
++		return build.calcsTab.mainOutput
++	end
++
++	local function assertCleanParse(line)
++		local modList, extra = modLib.parseMod(line)
++		assert.is_nil(extra)
++		assert.is_true(modList ~= nil and #modList > 0)
++		return modList
++	end
++
++	local function equip(slot, raw)
++		build.itemsTab:CreateDisplayItemFromRaw(raw)
++		build.itemsTab:AddDisplayItem()
++		local items = build.itemsTab.items
++		build.itemsTab.slots[slot]:SetSelItemId(items[#items].id)
++	end
++
++	local function setAmbushing(state)
++		build.configTab.input.conditionAmbushing = state
++	end
++
++	local function dagger(base, implicit)
++		return "Rarity: Normal\n" .. base .. "\nImplicits: 1\n" .. implicit
++	end
++
++	local function setupDaggerStab(mainHand, offHand)
++		equip("Weapon 1", mainHand)
++		if offHand then
++			equip("Weapon 2", offHand)
++		end
++		build.skillsTab:PasteSocketGroup("skillId:MeleeDaggerPlayer Dagger Stab 20/0  1")
++		runCallback("OnFrame")
++	end
++
++	it("parses every supported Ambushing line without leftover text", function()
++		assertCleanParse("20% increased Damage with Ambushing Skills")
++		assertCleanParse("50% increased Critical Hit chance with Ambushing Skills")
++		assertCleanParse("40% increased Critical Damage Bonus with Ambushing Skills")
++		assertCleanParse("30% increased Immobilisation Buildup with Ambushing Skills")
++		assertCleanParse("Damage of Ambushing Hits with this weapon is Lucky")
++		assertCleanParse("Ambushing Hits with this weapon inflict Bleeding")
++		assertCleanParse("Ambushing Strikes are Lunaris Boosted")
++	end)
++
++	it("only applies 'with Ambushing Skills' modifiers while the Ambushing config is enabled", function()
++		local ctrl = build.configTab.varControls.conditionAmbushing
++		assert.is_not_nil(ctrl)
++		assert.False(ctrl.shown())
++
++		setupDaggerStab("Rarity: Normal\nGlass Shank")
++		local baseOut = recalc([[
++			100% increased Damage with Ambushing Skills
++			100% increased Critical Damage Bonus with Ambushing Skills
++		]])
++		assert.True(ctrl.shown())
++		local baseHit = baseOut.MainHand.AverageHit
++		local baseMulti = baseOut.MainHand.CritMultiplier
++		assert.True(baseHit > 0)
++
++		setAmbushing(true)
++		local onOut = recalc()
++		assert.True(math.abs(onOut.MainHand.AverageHit / baseHit - 2) < 0.2) -- 100% increased damage, plus the extra crit multiplier
++		assert.True(onOut.MainHand.CritMultiplier > baseMulti)
++
++		setAmbushing(false)
++		local offOut = recalc()
++		assert.are.equals(baseHit, offOut.MainHand.AverageHit)
++		assert.are.equals(baseMulti, offOut.MainHand.CritMultiplier)
++	end)
++
++	it("'with Ambushing Skills' modifiers do not apply to spells", function()
++		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
++		local baseOut = recalc("100% increased Damage with Ambushing Skills")
++		local baseDamage = baseOut.AverageDamage
++		assert.True(baseDamage > 0)
++		setAmbushing(true)
++		assert.are.equals(baseDamage, recalc().AverageDamage)
++	end)
++
++	it("makes Ambushing Hits lucky only for the weapon that carries the modifier", function()
++		-- Engraved Knife carries "Damage of Ambushing Hits with this weapon is Lucky" as its implicit
++		local lucky = dagger("Engraved Knife", "Damage of Ambushing Hits with this weapon is Lucky")
++		setupDaggerStab(lucky)
++		local baseHit = recalc("").MainHand.AverageHit
++		setAmbushing(true)
++		assert.True(recalc().MainHand.AverageHit > baseHit)
++
++		-- The lucky dagger in the off hand must not affect Stabs made with the main hand dagger
++		build.itemsTab.slots["Weapon 1"]:SetSelItemId(0)
++		build.itemsTab.slots["Weapon 2"]:SetSelItemId(0)
++		setAmbushing(false)
++		equip("Weapon 1", "Rarity: Normal\nGlass Shank")
++		equip("Weapon 2", lucky)
++		local plainOut = recalc()
++		setAmbushing(true)
++		local ambushOut = recalc()
++		assert.are.equals(plainOut.MainHand.AverageHit, ambushOut.MainHand.AverageHit)
++	end)
++
++	it("Lunaris Boosted Ambushing Strikes convert Physical to Cold and double Freeze buildup", function()
++		local lunaris = dagger("Moon Dagger", "Ambushing Strikes are Lunaris Boosted")
++		setupDaggerStab(lunaris)
++		local baseOut = recalc("")
++		assert.True(baseOut.MainHand.PhysicalHitAverage > 0)
++		assert.are.equals(0, baseOut.MainHand.ColdHitAverage)
++
++		setAmbushing(true)
++		local onOut = recalc()
++		assert.are.equals(0, onOut.MainHand.PhysicalHitAverage)
++		assert.True(onOut.MainHand.ColdHitAverage > 0)
++		local boostedFreeze = onOut.FreezeBuildupAvg
++		assert.True(boostedFreeze > 0)
++
++		-- the same conversion without the 100% increased Freeze buildup
++		build.itemsTab.slots["Weapon 1"]:SetSelItemId(0)
++		equip("Weapon 1", dagger("Moon Dagger", "100% of Physical Damage Converted to Cold Damage"))
++		local convertedFreeze = recalc().FreezeBuildupAvg
++		assert.True(math.abs(boostedFreeze / convertedFreeze - 2) < 1e-6)
++	end)
++
++	it("Ambushing Hits inflict Bleeding from the weapon only while Ambushing", function()
++		setupDaggerStab(dagger("Obsidian Dagger", "Ambushing Hits with this weapon inflict Bleeding"))
++		assert.are.equals(0, recalc("").MainHand.BleedChanceOnHit)
++		setAmbushing(true)
++		assert.are.equals(100, recalc().MainHand.BleedChanceOnHit)
++	end)
++end)
+diff --git a/src/Modules/CalcOffence.lua b/src/Modules/CalcOffence.lua
+index 7b171cb9..9b3c8441 100644
+--- a/src/Modules/CalcOffence.lua
++++ b/src/Modules/CalcOffence.lua
+@@ -4447,13 +4447,13 @@ function calcs.offence(env, actor, activeSkill)
+ 						damageTypeHitMin = damageTypeHitMin * allMult
+ 						damageTypeHitMax = damageTypeHitMax * allMult
+ 					end
+-					if skillModList:Flag(skillCfg, "LuckyHits")
+-					or (pass == 2 and damageType == "Lightning" and skillModList:Flag(skillCfg, "LightningNoCritLucky"))
+-					or (pass == 1 and skillModList:Flag(skillCfg, "CritLucky"))
+-					or ((damageType == "Lightning" or damageType == "Cold" or damageType == "Fire") and skillModList:Flag(skillCfg, "ElementalLuckHits")) then
++					if skillModList:Flag(cfg, "LuckyHits")
++					or (pass == 2 and damageType == "Lightning" and skillModList:Flag(cfg, "LightningNoCritLucky"))
++					or (pass == 1 and skillModList:Flag(cfg, "CritLucky"))
++					or ((damageType == "Lightning" or damageType == "Cold" or damageType == "Fire") and skillModList:Flag(cfg, "ElementalLuckHits")) then
+ 						damageTypeLuckyChance = 1
+ 					else
+-						damageTypeLuckyChance = m_min(skillModList:Sum("BASE", skillCfg, damageType.."LuckyHitsChance", "LuckyHitsChance"), 100) / 100
++						damageTypeLuckyChance = m_min(skillModList:Sum("BASE", cfg, damageType.."LuckyHitsChance", "LuckyHitsChance"), 100) / 100
+ 					end
+ 					damageTypeHitAvgNotLucky = (damageTypeHitMin / 2 + damageTypeHitMax / 2)
+ 					damageTypeHitAvgLucky = (damageTypeHitMin / 3 + 2 * damageTypeHitMax / 3)
+diff --git a/src/Modules/ConfigOptions.lua b/src/Modules/ConfigOptions.lua
+index fbc094c2..4fecbea3 100644
+--- a/src/Modules/ConfigOptions.lua
++++ b/src/Modules/ConfigOptions.lua
+@@ -1325,6 +1325,9 @@ Huge sets the radius to 11.
+ 	{ var = "conditionInStealth", type = "check", label = "Are you in Stealth?", ifCond = "InStealth", apply = function(val, modList, enemyModList)
+ 		modList:NewMod("Condition:InStealth", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+ 	end },
++	{ var = "conditionAmbushing", type = "check", label = "Are you Ambushing?", ifCond = "Ambushing", tooltip = "An Attack is Ambushing if it is used while you are in Stealth and causes you to break Stealth.\nEnable this to apply modifiers that require Ambushing Skills or Ambushing Hits.", apply = function(val, modList, enemyModList)
++		modList:NewMod("Condition:Ambushing", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
++	end },
+ 	{ var = "conditionStealthBrokenRecently", type = "check", label = "Has Stealth broken Recently?", ifCond = "StealthBrokenRecently", apply = function(val, modList, enemyModList)
+ 		modList:NewMod("Condition:StealthBrokenRecently", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+ 	end },
+diff --git a/src/Modules/ModParser.lua b/src/Modules/ModParser.lua
+index 9261bece..f6c73ce4 100644
+--- a/src/Modules/ModParser.lua
++++ b/src/Modules/ModParser.lua
+@@ -1143,6 +1143,7 @@ local modFlagList = {
+ 	["with chaos skills"] = { keywordFlags = KeywordFlag.Chaos },
+ 	["with physical skills"] = { keywordFlags = KeywordFlag.Physical },
+ 	["with channelling skills"] = { tag = { type = "SkillType", skillType = SkillType.Channel } },
++	["with ambushing skills"] = { tagList = { { type = "Condition", var = "Ambushing" }, { type = "SkillType", skillType = SkillType.Attack } } },
+ 	["with non-channelling skills"] = { tag = { type = "SkillType", skillType = SkillType.Channel, neg = true } },
+ 	["channelling"] = { tag = { type = "SkillType", skillType = SkillType.Channel } },
+ 	["channelling skills"] = { tag = { type = "SkillType", skillType = SkillType.Channel } },
+@@ -4344,6 +4345,13 @@ local specialModList = {
+ 	["damage with hits is lucky against heavy stunned enemies"] = { mod("LuckyHitsChance", "BASE", 100, { type = "ActorCondition", actor = "enemy", var = "HeavyStunned" }) },
+ 	["damage with hits is lucky against enemies that are on low life"] = { mod("LuckyHitsChance", "BASE", 100, { type = "ActorCondition", actor = "enemy", var = "LowLife" }) },
+ 	["your damage with hits is lucky"] = { mod("LuckyHitsChance", "BASE", 100) },
++	["damage of ambushing hits with this weapon is lucky"] = { mod("LuckyHitsChance", "BASE", 100, nil, 0, { type = "Condition", var = "{Hand}Attack" }, { type = "Condition", var = "Ambushing" }, { type = "SkillType", skillType = SkillType.Attack }) },
++	["ambushing hits with this weapon inflict bleeding"] = { mod("BleedChance", "BASE", 100, nil, ModFlag.Hit, { type = "Condition", var = "{Hand}Attack" }, { type = "Condition", var = "Ambushing" }, { type = "SkillType", skillType = SkillType.Attack }) },
++	-- Lunaris Boosted: Strikes convert Physical to Cold, inflict increased Freeze buildup (extra Freeze consumptions are not modelled)
++	["ambushing strikes are lunaris boosted"] = {
++		mod("PhysicalDamageConvertToCold", "BASE", data.gameConstants["LunarisBoostPhysicalDamagePercentToConvertToCold"], nil, 0, 0, { type = "Condition", var = "Ambushing" }, { type = "SkillType", skillType = SkillType.Strike }),
++		mod("EnemyFreezeBuildup", "INC", data.gameConstants["LunarisBoostFreezeBuildupPluspercent"], nil, 0, 0, { type = "Condition", var = "Ambushing" }, { type = "SkillType", skillType = SkillType.Strike }),
++	},
+ 	["(physical|fire|cold|lightning|chaos) damage with hits is lucky"] = function(_, damageType) return { mod(firstToUpper(damageType).."LuckyHitsChance", "BASE", 100) } end,
+ 	["(%w+) damage with hits is lucky"] = function(_, damageType)
+ 		local validTypes = {

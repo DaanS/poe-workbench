@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: local <local@localhost>
+Date: Sat, 19 Dec 2026 13:24:36 +0100
+Subject: [PATCH 8/9] LOCAL PATCH: "on targets that are not Poisoned" uses the
+ enemy Poisoned condition
+
+From local-integration commit c5b1335995940dc912ddbc6286ccdfc4a4af89e2.
+---
+ src/Modules/ModParser.lua | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/Modules/ModParser.lua b/src/Modules/ModParser.lua
+index 5b5bef6a..819d2637 100644
+--- a/src/Modules/ModParser.lua
++++ b/src/Modules/ModParser.lua
+@@ -2184,7 +2184,7 @@ local modTagList = {
+ 	["against enemies that are affected by no elemental ailments"] = { tagList = { { type = "ActorCondition", actor = "enemy", varList = { "Frozen","Chilled","Shocked","Ignited","Scorched","Brittle","Sapped" }, neg = true }, { type = "Condition", var = "Effective" } } },
+ 	["against enemies affected by (%d+) spider's webs"] = function(num) return { tag = { type = "MultiplierThreshold", actor = "enemy", var = "Spider's WebStack", threshold = num } } end,
+ 	["against enemies that are not poisoned"] = { tag = { type = "MultiplierThreshold", actor = "enemy", var = "PoisonStacks", threshold = 1, upper = true } },
+-	["on targets that are not poisoned"] = { tag = { type = "MultiplierThreshold", actor = "enemy", var = "PoisonStacks", threshold = 1, upper = true } },
++	["on targets that are not poisoned"] = { tag = { type = "ActorCondition", actor = "enemy", var = "Poisoned", neg = true } }, -- LOCAL PATCH: was PoisonStacks threshold (config count also changes poison stacking); simulator sets conditionEnemyPoisoned
+ 	["against enemies on consecrated ground"] = { tag = { type = "ActorCondition", actor = "enemy", var = "OnConsecratedGround" } },
+ 	["if (%d+)%% of curse duration expired"] = function(num) return { tag = { type = "MultiplierThreshold", actor = "enemy", var = "CurseExpired", threshold = num } } end,
+ 	["against enemies with (%w+) exposure"] = function(element) return { tag = { type = "ActorCondition", actor = "enemy", var = "Has"..(firstToUpper(element).."Exposure") } } end,

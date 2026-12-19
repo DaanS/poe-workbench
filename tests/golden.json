@@ -1,0 +1,59 @@
+{
+ "bon": {
+  "actions": 107,
+  "by_action": {
+   "  Engulf explosion": 16568.6,
+   "(boss Immobilised)": 632.6,
+   "(kill)": 0,
+   "Blade of Night (Ambush)": 220686.5,
+   "Shroud": 8285.7
+  },
+  "measure": 9066.941631741636,
+  "total": 245540.15853870055
+ },
+ "necro": {
+  "actions": 53,
+  "by_action": {
+   "(boss Immobilised)": 0.0,
+   "Bloodstalker": 0,
+   "Ethereal Knives": 15467.8,
+   "Ethereal Knives (Stealth)": 0,
+   "Shroud": 1996.5,
+   "Viper Strike": 41992.4,
+   "Viper Strike (Ambush)": 41885.5,
+   "Viper's Bite": 11806.8
+  },
+  "measure": 249024.16005471832,
+  "total": 249024.16005471832
+ },
+ "sa": {
+  "actions": 66,
+  "by_action": {
+   "(boss Immobilised)": 0.0,
+   "Bloodstalker": 0,
+   "Ethereal Knives (Stealth)": 0,
+   "Shadow Assault: Final Strike": 300035.3,
+   "Shadow Assault: strike 1": 11712.0,
+   "Shadow Assault: strike 2": 11735.2,
+   "Shroud": 1998.1
+  },
+  "measure": 325480.74799445074,
+  "total": 325480.74799445074
+ },
+ "viper": {
+  "actions": 56,
+  "by_action": {
+   "  Engulf explosion": 546.1,
+   "(boss Immobilised)": 546.1,
+   "Blade of Night": 9018.2,
+   "Bloodstalker": 0,
+   "Ethereal Knives": 3214.6,
+   "Ethereal Knives (Stealth)": 0,
+   "Shroud": 1860.2,
+   "Viper Strike": 30644.9,
+   "Viper Strike (Ambush)": 73571.7
+  },
+  "measure": 166305.20444686196,
+  "total": 166305.20444686196
+ }
+}

@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: local <local@localhost>
+Date: Sat, 19 Dec 2026 13:24:36 +0100
+Subject: [PATCH 9/9] LOCAL PATCH: expose single-application ailment inputs per
+ hand
+
+From local-integration commit 515286674f9bae77302de6e9435651ca4cd46c00.
+---
+ src/Modules/CalcOffence.lua | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/Modules/CalcOffence.lua b/src/Modules/CalcOffence.lua
+index 0cd92132..9fd5d7a4 100644
+--- a/src/Modules/CalcOffence.lua
++++ b/src/Modules/CalcOffence.lua
+@@ -5896,6 +5896,12 @@ function calcs.offence(env, actor, activeSkill)
+ 
+ 				local effectMod = calcLib.mod(skillModList, dotCfg, "AilmentEffect")
+ 				globalOutput[ailment .. "UnmitigatedDamage"] = applicationVal * effectMod * rateMod * globalOutput[ailment .. "Duration"]
++				-- LOCAL PATCH: single-application inputs, for simulators that do their own stack selection:
++				-- one instance deals (source damage) * PerSourceDPS per second; source damage is uniform in
++				-- [SourceHitMin, SourceHitMax] (non-crit) or [SourceCritMin, SourceCritMax] (crit)
++				output[ailment .. "SourceHitMin"], output[ailment .. "SourceHitMax"] = hitMin, hitMax
++				output[ailment .. "SourceCritMin"], output[ailment .. "SourceCritMax"] = critMin, critMax
++				output[ailment .. "PerSourceDPS"] = ailmentPercentBase * effectMod * rateMod * effMult
+ 				local activeAilments = m_min(ailmentStacks, maxStacks)
+ 				local unmitigatedDPS = baseVal * effectMod * rateMod * activeAilments
+ 				if ailment == "Poison" then

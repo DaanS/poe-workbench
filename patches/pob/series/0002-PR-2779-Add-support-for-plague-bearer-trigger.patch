@@ -1,0 +1,712 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: local <local@localhost>
+Date: Sat, 19 Dec 2026 13:24:35 +0100
+Subject: [PATCH 2/9] PR #2779: Add support for plague bearer trigger
+
+Upstream PR https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/2779, head cf8147015e291d88cab19cffd835da0473ad30f5, merged into local-integration as 9be58e32c1cf270125a8b4583c20160c6b4b0747 (diff against the first parent, so it includes the merge's conflict resolution).
+---
+ spec/System/TestDebuffs_spec.lua  | 70 +++++++++++++++++++++++++
+ spec/System/TestSkills_spec.lua   | 28 ++++++++++
+ spec/System/TestTriggers_spec.lua | 46 +++++++++++++++++
+ src/Data/SkillStatMap.lua         | 37 ++++++++++++++
+ src/Modules/CalcActiveSkill.lua   | 22 ++++++--
+ src/Modules/CalcOffence.lua       | 85 ++++++++++++++++++++++---------
+ src/Modules/CalcSections.lua      |  9 +++-
+ src/Modules/CalcTriggers.lua      | 50 +++++++++++++++++-
+ src/Modules/Calcs.lua             | 17 +++++++
+ src/Modules/ConfigOptions.lua     | 14 +++--
+ 10 files changed, 340 insertions(+), 38 deletions(-)
+
+diff --git a/spec/System/TestDebuffs_spec.lua b/spec/System/TestDebuffs_spec.lua
+index 514384d7..10ef3b8e 100644
+--- a/spec/System/TestDebuffs_spec.lua
++++ b/spec/System/TestDebuffs_spec.lua
+@@ -7,6 +7,76 @@ describe("TestAilments", function()
+ 		-- newBuild() takes care of resetting everything in setup()
+ 	end)
+ 
++	it("counts only the strongest gas cloud alongside regular poison", function()
++		build.itemsTab:CreateDisplayItemFromRaw("New Item\nWarmonger Bow")
++		build.itemsTab:AddDisplayItem()
++		build.configTab.input.customMods = [[
++			Targets can be affected by +3 of your Poisons at the same time
++			Adds 100 to 200 Fire Damage to Attacks
++			100% chance to Bleed on Hit
++			100% chance to Poison on Hit
++		]]
++		build.configTab:BuildModList()
++		local function addCloud(name, id)
++			build.skillsTab:PasteSocketGroup(name .. " 20/0  1")
++			build.mainSocketGroup = #build.skillsTab.socketGroupList
++			local group = build.skillsTab.socketGroupList[build.mainSocketGroup]
++			group.gemList[1].statSet = { [id] = 2 }
++			group.includeInFullDPS = true
++			runCallback("OnFrame")
++			return build.calcsTab.mainOutput
++		end
++		local gas = addCloud("Gas Arrow", "GasArrowPlayer")
++		assert.are.equal(1, gas.PoisonStacksMax)
++		assert.is_true(gas.PoisonDPS > 0)
++		assert.are.equal(0, gas.IgniteDPS or 0)
++		assert.are.equal(0, gas.BleedDPS or 0)
++		local gasDPS, speed = gas.PoisonDPS, gas.Speed
++		build.configTab.input.customMods = build.configTab.input.customMods .. "\n100% increased Attack Speed"
++		build.configTab:BuildModList()
++		local faster = addCloud("Gas Arrow", "GasArrowPlayer")
++		assert.is_true(faster.Speed > speed)
++		assert.are.near(gasDPS, faster.PoisonDPS, 0.001)
++		local regular = addCloud("Poisonburst Arrow", "PoisonBurstArrowPlayer")
++		assert.are.equal(4, regular.PoisonStacksMax)
++		assert.are.near(gasDPS + regular.PoisonDPS, regular.FullDPS, 0.001)
++
++		build.mainSocketGroup = 1
++		build.skillsTab.socketGroupList[1].gemList[1].statSet.GasArrowPlayer = 1
++		build.buildFlag = true
++		runCallback("OnFrame")
++		local hit = build.calcsTab.mainOutput
++		assert.is_true(hit.IgniteDPS > 0 and hit.BleedDPS > 0 and hit.PoisonDPS > 0)
++	end)
++
++	it("only ignites with Explosive Spear's frenzy-charged fake hit", function()
++		build.itemsTab:CreateDisplayItemFromRaw("New Item\nHardwood Spear")
++		build.itemsTab:AddDisplayItem()
++		build.skillsTab:PasteSocketGroup("Explosive Spear 20/0  1")
++		build.skillsTab.socketGroupList[1].gemList[1].statSet = { ExplosiveSpearPlayer = 3 }
++		build.configTab.input.customMods = "Adds 100 to 200 Chaos Damage to Attacks\n100% chance to Poison on Hit"
++		build.configTab:BuildModList()
++		runCallback("OnFrame")
++		local output = build.calcsTab.mainOutput
++		assert.is_true(output.IgniteDPS > 0)
++		assert.are.equal(0, output.TotalDPS)
++		assert.are.equal(0, output.PoisonDPS or 0)
++	end)
++
++	it("adds uncapped Necrotic Poison from each skill instance", function()
++		build.skillsTab:PasteSocketGroup("skillId:AcidicConcoctionPlayer Acidic Concoction 20/0  1")
++		local group = build.skillsTab.socketGroupList[1]
++		group.includeInFullDPS = true
++		group.gemList[1].count = 2
++		build.configTab.input.customMods = "100% chance to Poison on Hit"
++		build.configTab:BuildModList()
++		runCallback("OnFrame")
++		local output = build.calcsTab.mainOutput
++		assert.are.equal(math.huge, output.PoisonStacksMax)
++		assert.is_true(output.PoisonDPS > 0)
++		assert.are.near(2 * (output.TotalDPS + output.PoisonDPS), output.FullDPS, 0.001)
++	end)
++
+ 	it("applies Chill to the enemy once, and Slowing Potency reduces the slow", function()
+ 		local function enemyActionSpeed()
+ 			return build.calcsTab.calcs.actionSpeedMod(build.calcsTab.mainEnv.player.enemy)
+diff --git a/spec/System/TestSkills_spec.lua b/spec/System/TestSkills_spec.lua
+index 99393453..511ed552 100644
+--- a/spec/System/TestSkills_spec.lua
++++ b/spec/System/TestSkills_spec.lua
+@@ -2903,6 +2903,34 @@ Elemental Weakness 20/0  1]])
+ 		assert.True(build.calcsTab.calcsOutput.HitSpeed > 0)
+ 	end)
+ 
++	it("Toxic Growth scales only the explosion with Pustule Damage Taken", function()
++		build.itemsTab:CreateDisplayItemFromRaw("New Item\nWarmonger Bow")
++		build.itemsTab:AddDisplayItem()
++		build.skillsTab:PasteSocketGroup("Toxic Growth 20/0  1")
++		local function calculate(statSet, percent)
++			build.skillsTab.socketGroupList[1].gemList[1].statSet = { ToxicGrowthPlayer = statSet }
++			build.configTab.input.pustuleDamageTaken = percent
++			build.configTab:BuildModList()
++			build.buildFlag = true
++			runCallback("OnFrame")
++			local output = build.calcsTab.mainOutput
++			return output.TotalDPS, output.AreaOfEffectRadius, output.PoisonDPS
++		end
++
++		local impact, impactRadius = calculate(1, 0)
++		local chargedImpact, chargedRadius = calculate(1, 100)
++		assert.are.equal(impact, chargedImpact)
++		assert.are.equal(impactRadius, chargedRadius)
++
++		local base, radius, poison = calculate(2, nil)
++		local half, halfRadius, halfPoison = calculate(2, 50)
++		local full, fullRadius, fullPoison = calculate(2, 100)
++		assert.is_true(base > 0 and base < half and half < full)
++		assert.is_true(radius < halfRadius and halfRadius < fullRadius)
++		assert.are.near((poison + fullPoison) / 2, halfPoison, 0.001)
++		assert.are.equal(full, (calculate(2, 150)))
++	end)
++
+ 	it("Bitter Dead damage stat sets are affected by increased Spell Damage (issue #2567)", function()
+ 		build.skillsTab:PasteSocketGroup("Bitter Dead 20/0  1")
+ 		build.mainSocketGroup = 1
+diff --git a/spec/System/TestTriggers_spec.lua b/spec/System/TestTriggers_spec.lua
+index 66ab0233..109ed8c6 100644
+--- a/spec/System/TestTriggers_spec.lua
++++ b/spec/System/TestTriggers_spec.lua
+@@ -51,6 +51,52 @@ describe("TestTriggers", function()
+ 		-- newBuild() takes care of resetting everything in setup()
+ 	end)
+ 
++	it("charges Plague Bearer from only the strongest poison source and releases a fixed physical hit", function()
++		build.itemsTab:CreateDisplayItemFromRaw("New Item\nWarmonger Bow")
++		build.itemsTab:AddDisplayItem()
++		build.skillsTab:PasteSocketGroup("Plague Bearer 20/20  1")
++		local nova = build.skillsTab.socketGroupList[1]
++		nova.includeInFullDPS = true
++		selectSkill(1, 2)
++		assert.are.equal("PlagueBearerNovaPlayer", build.calcsTab.mainEnv.player.mainSkill.activeEffect.grantedEffect.id)
++		assert.are.equal(0, build.calcsTab.mainOutput.TotalDPS)
++		assert.are.equal(0, build.calcsTab.mainOutput.Speed)
++
++		local function addCloud(name, id)
++			build.skillsTab:PasteSocketGroup(name .. " 20/0  1")
++			local index = #build.skillsTab.socketGroupList
++			local group = build.skillsTab.socketGroupList[index]
++			group.gemList[1].statSet = { [id] = 2 }
++			group.gemList[1].statSetCalcs = { [id] = 2 }
++			group.includeInFullDPS = true
++			selectSkill(index, 1)
++			return build.calcsTab.mainOutput.PoisonDPSUnmitigated
++		end
++		local gas = addCloud("Gas Arrow", "GasArrowPlayer")
++		local regular = addCloud("Poisonburst Arrow", "PoisonBurstArrowPlayer")
++		assert.is_true(gas > 0 and regular > 0)
++		selectSkill(1, 2)
++		local output = build.calcsTab.mainOutput
++		local capacity = build.calcsTab.mainEnv.modDB:Sum("BASE", nil, "PlagueBearerMaxDamage")
++		assertNear(math.max(gas, regular) * 0.08, output.PlagueBearerStorage)
++		assertNear(output.PlagueBearerStorage / capacity, output.Speed)
++		assertNear(capacity, output.PhysicalStoredHitMin)
++		assert.is_true(output.NecroticPoison and output.PoisonDPS > 0)
++		assert.is_true(output.FullDPS > output.TotalDPS + output.PoisonDPS)
++		local storage = output.PlagueBearerStorage
++		setConfig("customMods", "100% more Damage\nAdds 5000000 to 5000000 Physical Damage to Attacks")
++		output = build.calcsTab.mainOutput
++		assert.is_true(output.PlagueBearerStorage > storage)
++		assert.is_true(output.PlagueBearerChargeTime < output.Time)
++		assertNear(1 / data.skills.PlagueBearerNovaPlayer.castTime, output.Speed)
++		assertNear(capacity, output.PhysicalStoredHitMax)
++		assertNear(capacity, output.PhysicalStoredCritMax)
++		setConfig("enemyArmour", 100000)
++		output = build.calcsTab.mainOutput
++		assertNear(capacity, output.PhysicalStoredHitMax)
++		assert.is_true(output.PhysicalHitAverage < capacity)
++	end)
++
+ 	describe("Meta gem Energy", function()
+ 		it("Maximum Energy is 100 per second of base cast time of the socketed skill", function()
+ 			build.skillsTab:PasteSocketGroup("Cast on Dodge 20/0  1\nSpark 20/0  1")
+diff --git a/src/Data/SkillStatMap.lua b/src/Data/SkillStatMap.lua
+index 1fae60f6..9c3a3553 100644
+--- a/src/Data/SkillStatMap.lua
++++ b/src/Data/SkillStatMap.lua
+@@ -923,6 +923,12 @@ return function(mod, flag, skill)
+ ["base_bleed_duration_+%"] = {
+ 	mod("EnemyBleedDuration", "INC", nil),
+ },
++["toxic_pustule_max_burst_damage_+%_final_from_stored_poison"] = {
++	skill("pustuleMaxDamage", nil),
++},
++["toxic_pustule_max_additional_burst_base_radius_+"] = {
++	skill("pustuleMaxRadiusBonus", nil),
++},
+ ["base_skill_detonation_time"] = {
+ 	mod("DetonationTime", "BASE", nil),
+ 	div = 1000,
+@@ -1440,6 +1446,7 @@ return function(mod, flag, skill)
+ 	skillFlag = "fakeHit",
+ },
+ ["display_fake_attack_hit_bleed"] = {
++	fakeHitAilment = "Bleed",
+ 	mod("BleedChance", "BASE", nil, ModFlag.Attack),
+ 	value = 100,
+ },
+@@ -1475,9 +1482,35 @@ return function(mod, flag, skill)
+ 	value = 100,
+ },
+ ["display_fake_attack_hit_poison"] = {
++	fakeHitAilment = "Poison",
+ 	mod("PoisonChance", "BASE", nil, ModFlag.Attack),
+ 	value = 100,
+ },
++["display_fake_attack_hit_gas_poison"] = {
++	fakeHitAilment = "Poison",
++	skillFlag = "gasCloudPoison",
++	mod("PoisonChance", "BASE", nil, ModFlag.Attack),
++	value = 100,
++},
++["corpse_explosion_monster_life_permillage_chaos"] = {
++	fakeHitAilment = "Poison",
++	skillFlag = "gasCloudPoison",
++},
++["display_fake_attack_hit_stacking_poison"] = {
++	fakeHitAilment = "Poison",
++	skillFlag = "necroticPoison",
++	mod("PoisonChance", "BASE", nil, ModFlag.Attack),
++	value = 100,
++},
++["plague_bearer_gains_%_of_damage_from_inflicted_poisons"] = {
++	mod("PlagueBearerStorageRate", "BASE", nil, 0, 0, { type = "GlobalEffect", effectType = "Buff", effectName = "Plague Bearer" }),
++},
++["plague_bearer_nova_area_+%_final_per_incubation_%"] = {
++	skill("areaPerStoredPercent", nil),
++},
++["poisons_you_inflict_can_stack_infintely"] = {
++	skillFlag = "necroticPoison",
++},
+ ["base_chance_to_ignite_%"] = {
+ 	mod("EnemyIgniteChance", "BASE", nil),
+ },
+@@ -1491,7 +1524,11 @@ return function(mod, flag, skill)
+ 	mod("EnemyIgniteChance", "BASE", nil),
+ 	value = 100,
+ },
++["display_fake_attack_hit_chill"] = {
++	fakeHitAilment = "Chill",
++},
+ ["display_fake_attack_hit_ignite"] = {
++	fakeHitAilment = "Ignite",
+ 	mod("EnemyIgniteChance", "BASE", nil, ModFlag.Attack),
+ 	value = 100,
+ },
+diff --git a/src/Modules/CalcActiveSkill.lua b/src/Modules/CalcActiveSkill.lua
+index 84252929..ec8917db 100644
+--- a/src/Modules/CalcActiveSkill.lua
++++ b/src/Modules/CalcActiveSkill.lua
+@@ -186,6 +186,10 @@ function calcs.createActiveSkill(activeEffect, supportList, env, actor, socketGr
+ 		activeEffect.statSet.statSet = statSet
+ 		activeEffect.statSet.skillFlags = skillFlags
+ 	end
++	-- Burning ground and other ignite spells set fakeHit directly in their base flags.
++	if skillFlags.fakeHit then
++		activeSkill.fakeHitAilment = "Ignite"
++	end
+ 	skillFlags.hit = skillFlags.hit or activeSkill.skillTypes[SkillType.Attack] or activeSkill.skillTypes[SkillType.Damage] or activeSkill.skillTypes[SkillType.Projectile]
+ 	-- Some 1.0 skill stats ship with empty baseFlags. Fall back to the skill type so
+ 	-- these attacks still get their weapon flags and the mods that use them.
+@@ -592,11 +596,17 @@ function calcs.buildActiveSkillModList(env, activeSkill)
+ 		end
+ 	end
+ 
+-	-- Apply stat-map flagged skill flags.
++	-- Apply skill flags from the selected stat set.
+ 	for stat, statValue in pairs(calcLib.buildSkillInstanceStats(activeEffect, activeGrantedEffect, activeStatSet, env.useAltGemQualityStats)) do
+ 		local map = activeGrantedEffect.statMap[stat]
+-		if statValue ~= 0 and map and map.skillFlag then
+-			skillFlags[map.skillFlag] = true
++		if statValue ~= 0 and map then
++			if map.skillFlag then
++				skillFlags[map.skillFlag] = true
++			end
++			if map.fakeHitAilment then
++				skillFlags.fakeHit = true
++				activeSkill.fakeHitAilment = map.fakeHitAilment
++			end
+ 		end
+ 	end
+ 	-- Build skill mod flag set
+@@ -949,6 +959,12 @@ function calcs.buildActiveSkillModList(env, activeSkill)
+ 	for _, value in ipairs(skillModList:List(activeSkill.skillCfg, "SkillData")) do
+ 		activeSkill.skillData[value.key] = value.value
+ 	end
++	-- Toxic Growth lists the bonuses on both stat sets, but only the explosion benefits.
++	local growth = activeSkill.skillData.pustuleGrowth
++	if growth and activeStatSet == activeGrantedEffect.statSets[2] then
++		skillModList:NewMod("Damage", "MORE", activeSkill.skillData.pustuleMaxDamage * growth, activeGrantedEffect.modSource)
++		skillModList:NewMod("AreaOfEffect", "BASE", activeSkill.skillData.pustuleMaxRadiusBonus * growth, activeGrantedEffect.modSource)
++	end
+ 
+ 	-- Create minion
+ 	local minionList, monsterDamage
+diff --git a/src/Modules/CalcOffence.lua b/src/Modules/CalcOffence.lua
+index 135828ef..7b171cb9 100644
+--- a/src/Modules/CalcOffence.lua
++++ b/src/Modules/CalcOffence.lua
+@@ -180,6 +180,11 @@ end
+ 
+ -- Calculate min/max damage for the given damage type
+ local function calcDamage(activeSkill, output, cfg, breakdown, damageType, typeFlags, convDst)
++	-- Unscalable hits use the skill's own damage range before enemy mitigation
++	local skillData = activeSkill.skillData
++	if skillData.unscalableDamage then
++		return skillData[damageType.."Min"] or 0, skillData[damageType.."Max"] or 0
++	end
+ 	local skillModList = activeSkill.skillModList
+ 
+ 	typeFlags = bor(typeFlags, dmgTypeFlags.flags[damageType])
+@@ -2763,7 +2768,7 @@ function calcs.offence(env, actor, activeSkill)
+ 		})
+ 	end
+ 
+-	local function combineStat(stat, mode, ...)
++	local function combineStat(stat, mode, weightStat)
+ 		-- Combine stats from Main Hand and Off Hand according to the mode
+ 		if mode == "OR" or not skillFlags.bothWeaponAttack then
+ 			output[stat] = output.MainHand[stat] or output.OffHand[stat]
+@@ -2785,8 +2790,8 @@ function calcs.offence(env, actor, activeSkill)
+ 			end
+ 		elseif mode == "CHANCE" then
+ 			if output.MainHand[stat] and output.OffHand[stat] then
+-				local mainChance = output.MainHand[...] * output.MainHand.HitChance
+-				local offChance = output.OffHand[...] * output.OffHand.HitChance
++				local mainChance = output.MainHand[weightStat] * output.MainHand.HitChance
++				local offChance = output.OffHand[weightStat] * output.OffHand.HitChance
+ 				local mainPortion = mainChance / (mainChance + offChance)
+ 				local offPortion = offChance / (mainChance + offChance)
+ 				output[stat] = output.MainHand[stat] * mainPortion + output.OffHand[stat] * offPortion
+@@ -2811,14 +2816,9 @@ function calcs.offence(env, actor, activeSkill)
+ 			end
+ 		elseif mode == "CHANCE_AILMENT" then
+ 			if output.MainHand[stat] and output.OffHand[stat] then
+-				local mainChance = output.MainHand[...] * output.MainHand.HitChance
+-				local offChance = output.OffHand[...] * output.OffHand.HitChance
+-				local mainPortion = mainChance / (mainChance + offChance)
+-				local offPortion = offChance / (mainChance + offChance)
+ 				local maxInstance = m_max(output.MainHand[stat], output.OffHand[stat])
+ 				local minInstance = m_min(output.MainHand[stat], output.OffHand[stat])
+-				local stackName = stat:gsub("DPS","") .. "Stacks"
+-				local maxInstanceStacks = m_min(1, (globalOutput[stackName] or 1) / (globalOutput[stackName.."Max"] or 1))
++				local maxInstanceStacks = m_min(1, (globalOutput[weightStat] or 1) / (globalOutput[weightStat.."Max"] or 1))
+ 				output[stat] = maxInstance * maxInstanceStacks + minInstance * (1 - maxInstanceStacks)
+ 				if breakdown then
+ 					if not breakdown[stat] then breakdown[stat] = { } end
+@@ -3299,6 +3299,19 @@ function calcs.offence(env, actor, activeSkill)
+ 			end
+ 
+ 		end
++		if output.PlagueBearerStored then
++			local useRate = output.Speed
++			local chargeRate = output.PlagueBearerChargeTime and 1 / output.PlagueBearerChargeTime or 0
++			output.Speed = m_min(useRate, chargeRate)
++			output.Time = output.Speed > 0 and 1 / output.Speed or 0
++			if breakdown then
++				breakdown.Speed = {
++					s_format("%.3f ^8(maximum uses per second)", useRate),
++					s_format("%.3f ^8(full charges per second)", chargeRate),
++					s_format("= %.3f ^8(full releases per second, limited by the lower rate)", output.Speed),
++				}
++			end
++		end
+ 		if skillData.hitTimeOverride and not skillData.triggeredOnDeath or skillData.maxHitRatePerEnemy then
+ 			--checks if skill has a max hit rate per enemy and adjust hitTimeOverride
+ 			if skillData.maxHitRatePerEnemy and not skillData.hitTimeOverride then
+@@ -4387,7 +4400,9 @@ function calcs.offence(env, actor, activeSkill)
+ 				local damageTypeHitMin, damageTypeHitMax, damageTypeHitAvg, damageTypeLuckyChance, damageTypeHitAvgLucky, damageTypeHitAvgNotLucky = 0, 0, 0, 0, 0
+ 				if skillFlags.hit and canDeal[damageType] then
+ 					damageTypeHitMin, damageTypeHitMax = calcDamage(activeSkill, output, cfg, pass == 2 and breakdown and breakdown[damageType], damageType, 0)
+-					if pass == 2 and breakdown then
++					if pass == 2 and breakdown and skillData.unscalableDamage then
++						breakdown[damageType] = { damageTypes = { }, s_format("%g to %g ^8(unscalable hit damage)", damageTypeHitMin, damageTypeHitMax) }
++					elseif pass == 2 and breakdown then
+ 						t_insert(breakdown[damageType], "Hit damage:")
+ 						t_insert(breakdown[damageType], s_format("%d to %d ^8(total damage)", damageTypeHitMin, damageTypeHitMax))
+ 						if output.DoubleDamageEffect ~= 0 then
+@@ -4428,8 +4443,10 @@ function calcs.offence(env, actor, activeSkill)
+ 						-- Apply crit multiplier
+ 						allMult = allMult * output.CritMultiplier
+ 					end
+-					damageTypeHitMin = damageTypeHitMin * allMult
+-					damageTypeHitMax = damageTypeHitMax * allMult
++					if not skillData.unscalableDamage then
++						damageTypeHitMin = damageTypeHitMin * allMult
++						damageTypeHitMax = damageTypeHitMax * allMult
++					end
+ 					if skillModList:Flag(skillCfg, "LuckyHits")
+ 					or (pass == 2 and damageType == "Lightning" and skillModList:Flag(skillCfg, "LightningNoCritLucky"))
+ 					or (pass == 1 and skillModList:Flag(skillCfg, "CritLucky"))
+@@ -5360,9 +5377,13 @@ function calcs.offence(env, actor, activeSkill)
+ 			targetCfg.flags = bor(targetCfg.flags, band(cfg.flags, ModFlag.Weapon1H))
+ 		end
+ 
++		local function allowsAilment(ailment)
++			return not skillFlags.fakeHit or activeSkill.fakeHitAilment == ailment
++		end
++
+ 		-- Check if the skill can inflict a given ailment
+ 		local function canDoAilment(ailmentType, damageType, defaultDamageTypes)
+-			if not canDeal[damageType] then
++			if not canDeal[damageType] or not allowsAilment(ailmentType) then
+ 				return false
+ 			end
+ 			-- check against input valid types
+@@ -5593,7 +5614,15 @@ function calcs.offence(env, actor, activeSkill)
+ 
+ 			-- We will be using a weighted average calculation
+ 			local maxStacks = 1
+-			if skillModList:Flag(skillCfg, ailment .. "CanStack") then
++			local gasCloud = ailment == "Poison" and skillFlags.gasCloudPoison
++			local necrotic = ailment == "Poison" and skillFlags.necroticPoison
++			if gasCloud then
++				globalOutput.GasCloudPoison = true
++			elseif necrotic then
++				globalOutput.NecroticPoison = true
++				skillFlags.poisonCanStack = true
++				maxStacks = math.huge
++			elseif skillModList:Flag(skillCfg, ailment .. "CanStack") then
+ 				skillFlags[ailment:lower() .. "CanStack"] = true
+ 				maxStacks = skillModList:Override(cfg, ailment .. "Stacks") or ((maxStacks + skillModList:Sum("BASE", cfg, ailment .. "Stacks")) * skillModList:More(cfg, ailment .. "Stacks"))
+ 			end
+@@ -5618,8 +5647,11 @@ function calcs.offence(env, actor, activeSkill)
+ 
+ 			-- The average number of ailment that will be active on the enemy at once
+ 			local ailmentStacks = output.HitChance / 100 * ailmentChance * output.DpsMultiplier
+-			local configStacks = enemyDB:Sum("BASE", nil, "Multiplier:" .. ailment .. "Stacks")
+-			if not skillData.triggeredOnDeath then
++			local configStacks = (gasCloud or necrotic) and 0 or enemyDB:Sum("BASE", nil, "Multiplier:" .. ailment .. "Stacks")
++			if gasCloud then
++				-- Assume one active poison while the target is inside the cloud.
++				ailmentStacks = 1
++			elseif not skillData.triggeredOnDeath then
+ 				if output.Cooldown then
+ 					ailmentStacks = ailmentStacks * globalOutput[ailment .. "Duration"] / m_max(output.Cooldown, (output.HitTime or output.Time))
+ 				elseif (globalOutput.HitSpeed or globalOutput.Speed) > 0 then
+@@ -5634,15 +5666,15 @@ function calcs.offence(env, actor, activeSkill)
+ 				if configStacks > 0 then
+ 					ailmentStacks = configStacks
+ 				end
+-				if ailmentStacks <= 1 then
+-					skillModList:NewMod("Condition:Single" .. ailment, "FLAG", true, ailment:lower())
+-				end
++			end
++			if ailmentStacks <= 1 and not skillData.triggeredOnDeath then
++				skillModList:NewMod("Condition:Single" .. ailment, "FLAG", true, ailment:lower())
+ 			end
+ 
+ 			-- Ratio of ailments applied : max effective ailments
+ 			globalOutput[ailment .. "StackPotential"] = ailmentStacks / maxStacks
+ 			globalOutput[ailment .. "StackPotentialPercent"] = globalOutput[ailment .. "StackPotential"] * 100
+-			if globalBreakdown then
++			if globalBreakdown and not gasCloud then
+ 				globalBreakdown[ailment .. "StackPotential"] = {
+ 					s_format(colorCodes.CUSTOM.."The percentage of your max stacks that are applied on average if you are attacking constantly"),
+ 					s_format(""),
+@@ -5766,7 +5798,11 @@ function calcs.offence(env, actor, activeSkill)
+ 				local effectMod = calcLib.mod(skillModList, dotCfg, "AilmentEffect")
+ 				globalOutput[ailment .. "UnmitigatedDamage"] = applicationVal * effectMod * rateMod * globalOutput[ailment .. "Duration"]
+ 				local activeAilments = m_min(ailmentStacks, maxStacks)
+-				local ailmentDPSUncapped = baseVal * effectMod * rateMod * activeAilments * effMult
++				local unmitigatedDPS = baseVal * effectMod * rateMod * activeAilments
++				if ailment == "Poison" then
++					output.PoisonDPSUnmitigated = unmitigatedDPS
++				end
++				local ailmentDPSUncapped = unmitigatedDPS * effMult
+ 				local ailmentDPSCapped = m_min(ailmentDPSUncapped, data.misc.DotDpsCap)
+ 				local minAilmentDPSUncapped = baseMinVal * effectMod * rateMod * activeAilments * effMult
+ 				local minAilmentDPSCapped = m_min(minAilmentDPSUncapped, data.misc.DotDpsCap)
+@@ -5898,7 +5934,7 @@ function calcs.offence(env, actor, activeSkill)
+ 
+ 		-- Calculate flat chance ailment (Poison, Bleed) chance on crit
+ 		for _, flatAilment in ipairs({"Bleed", "Poison"}) do
+-			if not skillFlags.hit or skillModList:Flag(cfg, "Cannot"..flatAilment) then
++			if not skillFlags.hit or not allowsAilment(flatAilment) or skillModList:Flag(cfg, "Cannot"..flatAilment) then
+ 				output[flatAilment.."ChanceOnHit"] = 0
+ 				output[flatAilment.."ChanceOnCrit"] = 0
+ 				skillFlags["inflict"..flatAilment] = false
+@@ -6003,7 +6039,7 @@ function calcs.offence(env, actor, activeSkill)
+ 				critElementalAilmentChance = critElementalAilmentChance + otherFlammability
+ 			end
+ 
+-			if skillFlags.hit and not (skillFlags.fakeHit and ailment == "Shock") and not skillModList:Flag(cfg, "Cannot"..ailment) then
++			if skillFlags.hit and allowsAilment(ailment) and not skillModList:Flag(cfg, "Cannot"..ailment) then
+ 				output[ailment.."ChanceOnHit"] = m_min(100, hitElementalAilmentChance)
+ 				output[ailment.."ChanceOnCrit"] = m_min(100, critElementalAilmentChance)
+ 			else
+@@ -6320,9 +6356,10 @@ function calcs.offence(env, actor, activeSkill)
+ 
+ 	-- Combine secondary effect stats
+ 	if isAttack then
++		combineStat("PoisonDPSUnmitigated", "CHANCE_AILMENT", "PoisonStacks")
+ 		for _, ailment in ipairs({"Bleed", "Poison", "Ignite"}) do
+ 			combineStat(ailment.."Chance", "AVERAGE")
+-			combineStat(ailment.."DPS", "CHANCE_AILMENT", ailment.."Chance")
++			combineStat(ailment.."DPS", "CHANCE_AILMENT", ailment.."Stacks")
+ 			if skillFlags[ailment:lower() .. "CanStack"] then
+ 				combineStat(ailment.."Damage", "CHANCE", ailment.."Chance")
+ 				combineStat("Total"..ailment.."DPS", "DPS")
+diff --git a/src/Modules/CalcSections.lua b/src/Modules/CalcSections.lua
+index 05fa739e..bb12ad78 100644
+--- a/src/Modules/CalcSections.lua
++++ b/src/Modules/CalcSections.lua
+@@ -581,6 +581,9 @@ return {
+ } },
+ { 1, "Speed", 1, colorCodes.OFFENCE, {{ defaultCollapsed = false, label = "Attack/Cast Rate", data = {
+ 	extra = "{2:output:Speed}/s",
++	{ label = "Poison Stored/s", haveOutput = "PlagueBearerStorage", { format = "{2:output:PlagueBearerStorage}", { breakdown = "PlagueBearerStorage" } } },
++	{ label = "Time to Full", haveOutput = "PlagueBearerChargeTime", { format = "{2:output:PlagueBearerChargeTime}s", { breakdown = "PlagueBearerChargeTime" } } },
++	{ label = "Nova Releases/s", haveOutput = "PlagueBearerStored", { format = "{3:output:Speed}", { breakdown = "Speed" } } },
+ 	{ label = "MH Inc. Att. Speed", bgCol = colorCodes.MAINHANDBG, flag = "weapon1Attack", notFlag = "triggered", { format = "{0:mod:1}%", { modName = "Speed", modType = "INC", cfg = "weapon1", }, }, },
+ 	{ label = "MH More Att. Speed", bgCol = colorCodes.MAINHANDBG, flag = "weapon1Attack", notFlag = "triggered", { format = "{0:mod:1}%", { modName = "Speed", modType = "MORE", cfg = "weapon1", }, }, },
+ 	{ label = "MH Att. per second", bgCol = colorCodes.MAINHANDBG, flag = "weapon1Attack", notFlag = "triggered", { format = "{2:output:MainHand.Speed}", { breakdown = "MainHand.Speed" }, }, },
+@@ -1107,12 +1110,14 @@ return {
+ { 1, "Poison", 1, colorCodes.OFFENCE, {{ defaultCollapsed = false, label = "Poison", data = {
+ 	extra = "{0:output:PoisonChance}% {1:output:PoisonDPS} {2:output:PoisonDuration}s",
+ 	flag = "poison",
+-	{ label = "Max Poison Stacks", { format = "{1:output:PoisonStacksMax}",
++	{ label = "Necrotic Poison", flag = "necroticPoison", { format = "Unlimited stacks" } },
++	{ label = "Necrotic Poison", flag = "gasCloudPoison", { format = "1 gas cloud" } },
++	{ label = "Max Poison Stacks", notFlagList = { "necroticPoison", "gasCloudPoison" }, { format = "{1:output:PoisonStacksMax}",
+ 		{ modName = "PoisonStacks" },
+ 		{ label = "Main Hand", flag = "weapon1Attack", modName = "PoisonStacks", cfg = "weapon1" },
+ 		{ label = "Off Hand", flag = "weapon2Attack", modName = "PoisonStacks", cfg = "weapon2" },
+ 	}, },
+-	{ label = "Stack Potential", { format = "{2:output:PoisonStackPotentialPercent}%", { breakdown = "PoisonStackPotential" } }},
++	{ label = "Stack Potential", notFlagList = { "necroticPoison", "gasCloudPoison" }, { format = "{2:output:PoisonStackPotentialPercent}%", { breakdown = "PoisonStackPotential" } }},
+ 	{ label = "Average Poison Roll", { format = "{2:output:PoisonRollAverage}%", { breakdown = "PoisonRollAverage" } }},
+ 	{ label = "Chance to Poison", { format = "{0:output:PoisonChance}%",
+ 		{ breakdown = "MainHand.PoisonChance" },
+diff --git a/src/Modules/CalcTriggers.lua b/src/Modules/CalcTriggers.lua
+index 6533f382..61129a55 100644
+--- a/src/Modules/CalcTriggers.lua
++++ b/src/Modules/CalcTriggers.lua
+@@ -690,6 +690,7 @@ local function calcCooldownAlignmentImpact(sourceRate, cooldown, chance, noConsu
+ end
+ 
+ ---@class TriggerConfig
++---@field triggerHandler (fun(env: Env, actor: Actor, config: TriggerConfig))? Defaults to defaultTriggerHandler
+ ---@field comparer (fun(cachedData: CachedSkillData, sourceData: CachedSkillData?): any)? Picks the best source, defaults to the fastest
+ ---@field sourceCond (fun(skill: ActiveSkill): boolean?)? Which of the player's hits can trigger
+ ---@field triggerOnUse boolean? Triggers when the source is used, so its hit and Critical Hit chance don't matter
+@@ -955,8 +956,54 @@ local elementalExpressionAttributes = {
+ 	["Arcing Bolt"] = "Dex",
+ }
+ 
++-- Assume full releases against a single target sustained by one skill at a time.
++local function plagueBearer(env, actor)
++	local nova, output = actor.mainSkill, actor.output
++	local capacity = actor.modDB:Sum("BASE", nil, "PlagueBearerMaxDamage")
++	local percent = actor.modDB:Sum("BASE", nil, "PlagueBearerStorageRate")
++	local bestDPS, source = 0, nil
++	if capacity > 0 and percent > 0 then
++		for _, skill in ipairs(env.player.activeSkillList) do
++			if skill.activeEffect.grantedEffect.id ~= "PlagueBearerNovaPlayer" and isHitSource(env, skill, nil, true) then
++				local cached = getSourceData(env, skill)
++				local dps = cached and cached.Env.player.output.PoisonDPSUnmitigated or 0
++				if dps > bestDPS then
++					bestDPS, source = dps, skill
++				end
++			end
++		end
++	end
++	output.PlagueBearerStored = source and capacity or 0
++	output.PlagueBearerStorage = bestDPS * percent / 100
++	nova.skillData.unscalableDamage = true
++	nova.skillData.PhysicalMin = output.PlagueBearerStored
++	nova.skillData.PhysicalMax = output.PlagueBearerStored
++	if not source then
++		nova.infoMessage = "No active poison source for Plague Bearer"
++		return
++	end
++	local name = calcs.getActiveSkillDisplayName(source)
++	nova.infoMessage = "Plague Bearer source: " .. name
++	output.PlagueBearerChargeTime = capacity / output.PlagueBearerStorage
++	nova.skillModList:NewMod("AreaOfEffect", "MORE", nova.skillData.areaPerStoredPercent * 100, nova.activeEffect.grantedEffect.modSource)
++	if actor.breakdown then
++		actor.breakdown.PlagueBearerStorage = {
++			"Strongest poison source on one target: " .. name,
++			s_format("%.2f ^8(poison DPS before mitigation)", bestDPS),
++			s_format("x %g%% ^8(stored per second)", percent),
++			s_format("= %.2f", output.PlagueBearerStorage),
++		}
++		actor.breakdown.PlagueBearerChargeTime = {
++			s_format("%d ^8(maximum stored damage)", capacity),
++			s_format("/ %.2f ^8(damage stored per second)", output.PlagueBearerStorage),
++			s_format("= %.2fs ^8(time to fully charge)", output.PlagueBearerChargeTime),
++		}
++	end
++end
++
+ ---@type table<string, TriggerConfig>
+ local configTable = {
++	["PlagueBearerNovaPlayer"] = { triggerHandler = plagueBearer },
+ 	-- Unless the wording excludes them, triggered skills can trigger these. Energy can't be gained from triggered skills
+ 	-- Invoker
+ 	["ElementalExpressionTriggeredPlayer"] = {
+@@ -1025,7 +1072,8 @@ function calcs.triggers(env, actor)
+ 	end
+ 	local triggerConfig = configTable[actor.mainSkill.activeEffect.grantedEffect.id]
+ 	if triggerConfig then
+-		defaultTriggerHandler(env, actor, triggerConfig)
++		local handler = triggerConfig.triggerHandler or defaultTriggerHandler
++		handler(env, actor, triggerConfig)
+ 		return
+ 	end
+ 	-- Only Energy based meta gems are handled here. Other triggers such as Blasphemy keep their own flags
+diff --git a/src/Modules/Calcs.lua b/src/Modules/Calcs.lua
+index a52d137d..6ced9724 100644
+--- a/src/Modules/Calcs.lua
++++ b/src/Modules/Calcs.lua
+@@ -155,6 +155,11 @@ local function captureFields(output)
+ 	for _, field in ipairs(harvestFields) do
+ 		captured[field] = output[field]
+ 	end
++	if output.GasCloudPoison then
++		captured.GasCloudPoisonDPS, captured.PoisonDPS = captured.PoisonDPS, nil
++	elseif output.NecroticPoison then
++		captured.NecroticPoisonDPS, captured.PoisonDPS = captured.PoisonDPS, nil
++	end
+ 	return captured
+ end
+ 
+@@ -164,6 +169,8 @@ local mergeStatsSpec = {
+ 	{ key = "IgniteDPS", target = "igniteDPS", mode = "max" },
+ 	{ key = "BurningGroundDPS", target = "burningGroundDPS", mode = "max" },
+ 	{ key = "PoisonDPS", target = "poisonDPS", mode = "max" },
++	{ key = "GasCloudPoisonDPS", target = "gasCloudPoisonDPS", mode = "max" },
++	{ key = "NecroticPoisonDPS", target = "necroticPoisonDPS", mode = "add", scaled = true },
+ 	{ key = "CausticGroundDPS", target = "causticGroundDPS", mode = "max" },
+ 	{ key = "ImpaleDPS", target = "impaleDPS", mode = "add", scaled = true },
+ 	{ key = "DecayDPS", target = "decayDPS", mode = "add" },
+@@ -295,6 +302,8 @@ function calcs.calcFullDPS(build, mode, override, specEnv)
+ 		TotalDotDPS = 0,
+ 		skills = { },
+ 		poisonDPS = 0,
++		gasCloudPoisonDPS = 0,
++		necroticPoisonDPS = 0,
+ 		causticGroundDPS = 0,
+ 		impaleDPS = 0,
+ 		igniteDPS = 0,
+@@ -448,6 +457,14 @@ function calcs.calcFullDPS(build, mode, override, specEnv)
+ 		t_insert(fullDPS.skills, { name = "Best Poison DPS", dps = fullDPS.poisonDPS, count = 1, source = sources.poisonDPS or "" })
+ 		fullDPS.TotalDotDPS = fullDPS.TotalDotDPS + fullDPS.poisonDPS
+ 	end
++	if fullDPS.gasCloudPoisonDPS > 0 then
++		t_insert(fullDPS.skills, { name = "Best Gas Cloud DPS", dps = fullDPS.gasCloudPoisonDPS, count = 1, source = sources.gasCloudPoisonDPS })
++		fullDPS.TotalDotDPS = fullDPS.TotalDotDPS + fullDPS.gasCloudPoisonDPS
++	end
++	if fullDPS.necroticPoisonDPS > 0 then
++		t_insert(fullDPS.skills, { name = "Necrotic Poison DPS", dps = fullDPS.necroticPoisonDPS, count = 1 })
++		fullDPS.TotalDotDPS = fullDPS.TotalDotDPS + fullDPS.necroticPoisonDPS
++	end
+ 	if fullDPS.causticGroundDPS > 0 then
+ 		t_insert(fullDPS.skills, { name = "Best Caustic Ground DPS", dps = fullDPS.causticGroundDPS, count = 1, source = sources.causticGroundDPS or "" })
+ 		fullDPS.TotalDotDPS = fullDPS.TotalDotDPS + fullDPS.causticGroundDPS
+diff --git a/src/Modules/ConfigOptions.lua b/src/Modules/ConfigOptions.lua
+index 73182623..fbc094c2 100644
+--- a/src/Modules/ConfigOptions.lua
++++ b/src/Modules/ConfigOptions.lua
+@@ -513,14 +513,6 @@ local configSettings = {
+ 	{ var = "parryActive", type = "check", label = "Enemy has Parry Debuff", ifFlag = "CanParry", tooltip = "The Parry debuff grants:\n\tEnemies take 50% more Attack Damage", apply = function(val, modList, enemyModList)
+ 		modList:NewMod("Condition:ParryActive", "FLAG", true, "Config")
+ 	end },
+-	{ label = "Plague Bearer:", ifSkill = "Plague Bearer"},
+-	{ var = "plagueBearerState", type = "list", label = "State:", ifSkill = "Plague Bearer", list = {{val="INC",label="Incubating"},{val="INF",label="Infecting"}}, apply = function(val, modList, enemyModList)
+-		if val == "INC" then
+-			modList:NewMod("Condition:PlagueBearerIncubating", "FLAG", true, "Config")
+-		elseif val == "INF" then
+-			modList:NewMod("Condition:PlagueBearerInfecting", "FLAG", true, "Config")
+-		end
+-	end },
+ 	{ label = "Perforate:", ifSkill = "Perforate", includeTransfigured = true },
+ 	{ var = "perforateSpikeOverlap", type = "count", label = "# of Overlapping Spikes:", tooltip = "Affects the DPS of Perforate in Blood Stance.\nMaximum is limited by the number of Spikes of Perforate.", ifSkill = "Perforate", includeTransfigured = true, apply = function(val, modList, enemyModList)
+ 		modList:NewMod("Multiplier:PerforateSpikeOverlap", "BASE", val, "Config", { type = "SkillName", skillName = "Perforate", includeTransfigured = true })
+@@ -680,6 +672,12 @@ local configSettings = {
+ 	{ var = "tornadoShotSecondaryHitChance", type = "count", label = "% chance for second proj to hit:", tooltip = "Override to the percent chance for the secondary projectiles to hit, default of 60% or 80% with helm enchant. (20% per secondary projectile)", ifSkill = "Tornado Shot", apply = function(val, modList, enemyModList)
+ 		modList:NewMod("SkillData", "LIST", { key = "tornadoShotSecondaryHitChance", value = val }, "Config", { type = "SkillName", skillName = "Tornado Shot" })
+ 	end },
++	{ label = "Toxic Growth:", ifSkill = "Toxic Growth" },
++	{ var = "pustuleDamageTaken", type = "count", label = "Pustule Damage Taken %:", ifSkill = "Toxic Growth", tooltip = [[Enter the percentage of the Poison damage needed to fully grow each pustule.
++Leave blank or enter 0 for no bonus. At 100%, the explosion deals 300% more damage
++and gains 1.5 metres of base radius. The initial impact and detonation time are unchanged.]], apply = function(val, modList, enemyModList)
++		modList:NewMod("SkillData", "LIST", { key = "pustuleGrowth", value = m_min(m_max(val, 0), 100) / 100 }, "Config", { type = "SkillId", skillId = "ToxicGrowthPlayer" })
++	end },
+ 	{ label = "Toxic Rain:", ifSkill = "Toxic Rain", includeTransfigured = true },
+ 	{ var = "toxicRainPodOverlap", type = "count", label = "# of Overlapping Pods:", tooltip = "Maximum is limited by the number of Projectiles.", ifSkill = "Toxic Rain", includeTransfigured = true, apply = function(val, modList, enemyModList)
+ 		modList:NewMod("SkillData", "LIST", { key = "podOverlapMultiplier", value = val }, "Config", { type = "SkillName", skillName = "Toxic Rain", includeTransfigured = true })

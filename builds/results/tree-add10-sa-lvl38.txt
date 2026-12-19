@@ -1,0 +1,44 @@
+Adding 10 points to the current tree (47 passive points allocated)
+Keystones excluded (--keystones to allow)
+Objective: 100% x (% gain in sa)
+  sa: Shadow Assault boss: knives to 20 -> SA Ambush, spam SA, Crescendo repeat first, + Bloodstalker (30 s)
+
+Round 1: valuing nodes around the current tree
+  screening: 523 jobs, 523 to compute with 12 workers
+    100/523  33s
+    200/523  48s
+    300/523  64s
+    400/523  80s
+    500/523  88s
+    523/523  95s
+  best tree: estimated +26.2% (weighted) over the reference; 4 alternatives
+Round 2: valuing nodes around a 63-node tree
+  screening: 88 jobs, 88 to compute with 12 workers
+    88/88  66s
+  best tree: estimated +24.3% (weighted) over the reference; 3 alternatives
+Round 3: valuing nodes around a 63-node tree
+  screening: 88 jobs, 88 to compute with 12 workers
+    88/88  71s
+  best tree: estimated +26.0% (weighted) over the reference; 4 alternatives
+
+Exact simulation (real tree swaps):
+  current tree: sa 167035
+
+#1  weighted +27.7% vs current tree, 10 points
+  sa     213359 (+27.7%)
+  notables: Dissimulation, Assassinate
+  small nodes: Attribute x2, Critical Damage x3, Shade Duration, Shade Life x2
+  vs current tree: no defence change
+  conditional lines (check the condition fits how you play):
+    10% increased Critical Hit Chance against targets that are on Low Life
+
+#2  weighted +25.9% vs current tree, 10 points
+  sa     210217 (+25.9%)
+  notables: Chakra of Thought, Finish the Job
+  small nodes: Attribute x2, Critical Damage x3, Damage from Mana x2, Mana Regeneration
+  vs current tree: no defence change
+  conditional lines (check the condition fits how you play):
+    15% increased Attack Speed while not on Low Mana
+    25% increased Critical Damage Bonus against Enemies that are on Low Life
+
+Ids of the best tree (for --tree checks): 630,1053,1420,4157,5162,5207,7054,7576,10364,10414,11604,12925,13419,14715,16387,17088,19530,20916,21336,21746,24647,27910,27955,29408,30634,31765,31840,31888,32671,33866,34168,34300,36479,36778,36931,37250,37691,38676,42750,42857,43404,43691,44683,44914,46782,47009,48198,49220,51477,51741,52695,53698,53938,56045,56453,57230,57821,60138,61196,62984,63064,63084,65437

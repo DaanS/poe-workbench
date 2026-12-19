@@ -1,0 +1,38 @@
+Rotation: Trash: Shroud -> Blade of Night Ambush that kills, repeat; damage one target takes per Ambush
+Candidates: 411 support gems of tier 1-4 (no lineage gems)
+  Blade of Night: 3 sockets (from the last import), now: Lightning Attunement, Innervate, Momentum; 170 candidates PoB applies to it
+
+Current supports: 3107 damage (poison 0, of which Necrotic 0)
+
+== Blade of Night: one support alone (other skills keep theirs); no supports: 2645
+  Impale                       tier 4   +40.7%
+  Concentrated Area            tier 1   +32.6%
+  Heavy Swing                  tier 4   +32.3%
+  Rage II                      tier 4   +29.2%
+  Rage I                       tier 1   +28.3%
+  Ambrosia II                  tier 3   +25.4%
+  Brutality II                 tier 2   +25.3%
+  Fire Attunement              tier 1   +24.5%
+  Brutality I                  tier 1   +20.0%
+  Chaos Attunement             tier 3   +19.6%
+  Ambrosia I                   tier 2   +19.6%
+  Lightning Attunement         tier 1   +17.5%
+  Cold Attunement              tier 1   +17.5%
+  Blazing Critical             tier 4   +16.0%
+  Close Combat I               tier 3   +13.1%
+  left out, give the skill a cooldown the rotation can't respect: Expanse, Hourglass
+
+== Blade of Night: best 3-support combinations (of the top 9 singles; other skills keep theirs)
+  Impale + Concentrated Area + Heavy Swing                      6528  +110.1% vs current
+  Impale + Heavy Swing + Brutality II                           6344  +104.2% vs current
+  Impale + Concentrated Area + Brutality II                     6212   +99.9% vs current
+  Impale + Concentrated Area + Ambrosia II                      6131   +97.3% vs current
+  Impale + Concentrated Area + Fire Attunement                  6084   +95.8% vs current
+  Impale + Heavy Swing + Brutality I                            6076   +95.5% vs current
+
+== Together
+     6528  +110.1%  Blade of Night: Impale + Concentrated Area + Heavy Swing
+     6344  +104.2%  Blade of Night: Impale + Heavy Swing + Brutality II
+     6212   +99.9%  Blade of Night: Impale + Concentrated Area + Brutality II
+
+All numbers are the measure above (bon: one Ambush's damage to its target; others: the whole rotation's damage in 30 s). Supports PoB doesn't fully model count only as far as PoB and the simulator handle them; speed supports value lumpily (see README).

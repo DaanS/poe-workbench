@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: local <local@localhost>
+Date: Sat, 19 Dec 2026 13:24:36 +0100
+Subject: [PATCH 7/9] LOCAL PATCH: Eye for Trouble ("against High Alert
+ Enemies" + High Alert config)
+
+From local-integration commit b8bbf1deb95b41f96ab2a5316706840fa830cab6.
+---
+ src/Modules/ConfigOptions.lua | 4 ++++
+ src/Modules/ModParser.lua     | 2 ++
+ 2 files changed, 6 insertions(+)
+
+diff --git a/src/Modules/ConfigOptions.lua b/src/Modules/ConfigOptions.lua
+index febf062c..261eac14 100644
+--- a/src/Modules/ConfigOptions.lua
++++ b/src/Modules/ConfigOptions.lua
+@@ -1757,6 +1757,10 @@ Huge sets the radius to 11.
+ 	{ var = "conditionEnemyCursed", type = "check", label = "Is the enemy Cursed?", ifEnemyCond = "Cursed", tooltip = "The enemy will automatically be considered to be Cursed if you have at least one curse enabled,\nbut you can use this option to force it if necessary.", apply = function(val, modList, enemyModList)
+ 		enemyModList:NewMod("Condition:Cursed", "FLAG", true, "Config", { type = "Condition", var = "Effective" })
+ 	end },
++	-- LOCAL PATCH: High Alert (enemies become High Alert when you enter Stealth)
++	{ var = "conditionEnemyHighAlert", type = "check", label = "Is the enemy on High Alert?", ifEnemyCond = "HighAlert", apply = function(val, modList, enemyModList)
++		enemyModList:NewMod("Condition:HighAlert", "FLAG", true, "Config", { type = "Condition", var = "Effective" })
++	end },
+ 	{ var = "conditionEnemyDazed", type = "check", label = "Is the enemy Dazed?", tooltip ="Dazed enemies take 50% more stun buildup for 8 seconds.", apply = function(val, modList, enemyModList)
+ 		enemyModList:NewMod("Condition:Dazed", "FLAG", true, "Config", { type = "Condition", var = "Effective" })
+ 	end },
+diff --git a/src/Modules/ModParser.lua b/src/Modules/ModParser.lua
+index ef234925..5b5bef6a 100644
+--- a/src/Modules/ModParser.lua
++++ b/src/Modules/ModParser.lua
+@@ -2127,6 +2127,8 @@ local modTagList = {
+ 	["against cursed enemies"] = { tag = { type = "ActorCondition", actor = "enemy", var = "Cursed" } },
+ 	["against dazed enemies"] = { tag = { type = "ActorCondition", actor = "enemy", var = "Dazed" } },
+ 	["against stunned enemies"] = { tag = { type = "ActorCondition", actor = "enemy", var = "Stunned" } },
++	-- LOCAL PATCH: Eye for Trouble (Shadow)
++	["against high alert enemies"] = { tag = { type = "ActorCondition", actor = "enemy", var = "HighAlert" } },
+ 	["against heavy stunned enemies"] = { tag = { type = "ActorCondition", actor = "enemy", var = "HeavyStunned" } },
+ 	["against enemies with fully broken armour"] = { tag = { type = "ActorCondition", actor = "enemy", var = "ArmourFullyBroken" } },
+ 	["against enemies with exposure"] = { tag = { type = "ActorCondition", actor = "enemy", var = "HasExposure" } },

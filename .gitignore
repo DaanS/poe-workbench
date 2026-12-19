@@ -1,0 +1,9 @@
+# secrets (OAuth tokens)
+.secrets/
+# third-party checkouts: rebuild with tools/pob_rebuild.sh (PoB) and the LuaJIT steps in README.md
+vendor/
+# generated
+builds/cache/
+__pycache__/
+# raw API responses from each refresh (regenerated; contain account data)
+builds/raw/

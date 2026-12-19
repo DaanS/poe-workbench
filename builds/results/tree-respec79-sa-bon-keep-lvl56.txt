@@ -1,0 +1,80 @@
+Respec: 79 passive points from the class start (currently 69 allocated); ascendancy kept
+Kept: Shadewalk, Conservative Casting, Mindful Awareness (15 points including the paths to them)
+Keystones excluded (--keystones to allow)
+Objective: 50% x (% gain in sa) + 50% x (% gain in bon)
+  sa: Shadow Assault boss: knives to 20 -> SA Ambush, spam SA, Crescendo repeat first, + Bloodstalker (30 s)
+  bon: Trash: Shroud -> Blade of Night Ambush that kills, repeat; damage of one Ambush to its target
+
+Round 1: valuing nodes around a 21-node tree
+  screening: 1880 jobs, 0 to compute with 12 workers
+  screening: 1880 jobs, 0 to compute with 12 workers
+  best tree: estimated +749.4% (weighted) over the reference; 0 alternatives
+Round 2: valuing nodes around a 85-node tree
+  screening: 281 jobs, 281 to compute with 12 workers
+    100/281  31s
+    200/281  52s
+    281/281  67s
+  screening: 234 jobs, 234 to compute with 12 workers
+    100/234  36s
+    200/234  51s
+    234/234  55s
+  best tree: estimated +134.1% (weighted) over the reference; 0 alternatives
+Round 3: valuing nodes around a 85-node tree
+  screening: 280 jobs, 280 to compute with 12 workers
+    100/280  31s
+    200/280  50s
+    280/280  62s
+  screening: 233 jobs, 233 to compute with 12 workers
+    100/233  28s
+    200/233  42s
+    233/233  47s
+  best tree: estimated +143.4% (weighted) over the reference; 0 alternatives
+
+Exact simulation (real tree swaps):
+  current tree: sa 256675, bon 8070
+
+#1  weighted +27.4% vs current tree, 79 points
+  sa     306675 (+19.5%)
+  bon    10928 (+35.4%)
+  notables: Deceptive Coin, Dissimulation, Eye for Trouble, Concussive Attack, Staggering Palm, Stylebender, Nimble Hands, Weak Points, Shatter Palm, Silent Steps, Finish the Job, Assassinate, Oath of the Brotherhood, Mindful Awareness, Perandus Heirloom, Shadewalk, Conservative Casting, Throatseeker
+  small nodes: Ambush Damage x5, Attack Damage x9, Attribute x14, Critical Damage x12, Dagger Critical Damage x2, Dagger Damage x4, Evasion and Energy Shield x2, Mana Cost Efficiency x2, Physical Damage x5, Shade Duration x2, Shade Life x4
+  vs current tree: Evasion -157
+  refunded notables: Killer Instinct, Dizzying Sweep, Blinding Strike, Careful Planning, From the Shadows; 48 of your passive points stay
+  conditional lines (check the condition fits how you play):
+    10% increased Critical Hit Chance against targets that are on Low Life
+    16% increased Damage if you've inflicted a Damaging Ailment in the past 8 seconds
+    16% increased Damage if your Hits have Extracted Impale in the past 8 seconds
+    20% increased Projectile Speed while wielding a Dagger
+    25% increased Critical Damage Bonus against Enemies that are on Low Life
+    8% increased Movement Speed while in Stealth
+
+#2  weighted +21.1% vs current tree, 79 points
+  sa     323317 (+26.0%)
+  bon    9387 (+16.3%)
+  notables: Chakra of Thought, Eye for Trouble, Concussive Attack, Staggering Palm, Stylebender, Nimble Hands, Blinding Strike, From the Shadows, Dizzying Sweep, Weak Points, Shatter Palm, Silent Steps, Finish the Job, Oath of the Brotherhood, Mindful Awareness, Shadewalk, Conservative Casting
+  small nodes: Ambush Damage x8, Ambush Damage and Maximum Darkness, Ambushing Damage, Attack Area Damage x2, Attack Area Damage and Area, Attack Damage x13, Attribute x17, Critical Damage x2, Dagger Damage x4, Evasion x2, Evasion and Energy Shield, Mana Cost Efficiency x2, Mana Regeneration, Mana Regeneration and Attack Speed x2, Physical Damage x5
+  vs current tree: EnergyShield -12, Evasion -63
+  refunded notables: Deceptive Coin, Killer Instinct, Perandus Heirloom, Dissimulation, Assassinate, Careful Planning; 52 of your passive points stay
+  conditional lines (check the condition fits how you play):
+    15% increased Attack Speed while not on Low Mana
+    16% increased Damage if you've inflicted a Damaging Ailment in the past 8 seconds
+    16% increased Damage if your Hits have Extracted Impale in the past 8 seconds
+    25% increased Critical Damage Bonus against Enemies that are on Low Life
+    30% increased Evasion Rating if Stealth has broken Recently
+    6% increased Movement Speed while in Stealth
+    8% increased Movement Speed while in Stealth
+
+#3  weighted +5.0% vs current tree, 79 points
+  sa     272045 (+6.0%)
+  bon    8391 (+4.0%)
+  notables: Eye for Trouble, Concussive Attack, Staggering Palm, Stylebender, Nimble Hands, Chakra of Impact, Blinding Strike, From the Shadows, Dizzying Sweep, Forcewave, Weak Points, Oath of the Brotherhood, Mindful Awareness, Shadewalk, Conservative Casting
+  small nodes: Ambush Damage x8, Ambushing Damage, Attack Area Damage x2, Attack Area Damage and Area, Attack Damage x15, Attack Damage and Combo, Attribute x19, Critical Damage, Dagger Damage x4, Evasion x2, Evasion and Energy Shield, Knockback and Stun Buildup x2, Mana Cost Efficiency x2, Physical Damage x5
+  vs current tree: EnergyShield -12, Evasion -63
+  refunded notables: Deceptive Coin, Killer Instinct, Perandus Heirloom, Dissimulation, Assassinate, Careful Planning; 52 of your passive points stay
+  conditional lines (check the condition fits how you play):
+    16% increased Damage if you've inflicted a Damaging Ailment in the past 8 seconds
+    16% increased Damage if your Hits have Extracted Impale in the past 8 seconds
+    30% increased Evasion Rating if Stealth has broken Recently
+    6% increased Movement Speed while in Stealth
+
+Ids of the best tree (for --tree checks): 535,630,722,1053,1599,3419,4157,4346,4519,5162,5207,6891,7207,10364,10414,11604,12925,13419,13724,14715,15975,16387,16705,17088,19206,19530,20024,20677,21336,24647,24958,27910,27955,29408,29959,30973,31286,31765,31840,31888,33463,34168,34300,34621,35173,35755,36479,36778,36931,37691,38541,38676,39881,41811,41877,42750,42857,43404,44223,44420,44683,44914,46442,48198,49220,49320,51477,51741,52215,52533,52695,53938,54058,55088,56045,56265,56366,57230,57821,60138,60362,61196,61601,62984,63084

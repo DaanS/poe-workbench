@@ -1,0 +1,49 @@
+Adding 10 points to the current tree (47 passive points allocated)
+Keystones excluded (--keystones to allow)
+Objective: 100% x (% gain in necro)
+  necro: Necrotic boss: Viper Strike x4 -> Viper's Bite, 1 throw -> Viper Ambush, + Bloodstalker (30 s)
+
+Round 1: valuing nodes around the current tree
+  screening: 523 jobs, 523 to compute with 12 workers
+    100/523  34s
+    200/523  46s
+    300/523  61s
+    400/523  76s
+    500/523  84s
+    523/523  88s
+  best tree: estimated +50.9% (weighted) over the reference; 2 alternatives
+Round 2: valuing nodes around a 63-node tree
+  screening: 98 jobs, 98 to compute with 12 workers
+    98/98  64s
+  best tree: estimated +43.1% (weighted) over the reference; 3 alternatives
+Round 3: valuing nodes around a 63-node tree
+  screening: 98 jobs, 98 to compute with 12 workers
+    98/98  62s
+  best tree: estimated +72.4% (weighted) over the reference; 1 alternatives
+
+Exact simulation (real tree swaps):
+  current tree: necro 131483
+
+#1  weighted +62.5% vs current tree, 10 points
+  necro  213717 (+62.5%)
+  notables: Instilled Venom
+  small nodes: Attribute x4, Impale Magnitude and Poison Damage x2, Poison Duration x3
+  vs current tree: no defence change
+
+#2  weighted +56.6% vs current tree, 10 points
+  necro  205876 (+56.6%)
+  notables: Instilled Venom, Tenfold Attacks
+  small nodes: Attack Speed, Attribute x4, Poison Duration x3
+  vs current tree: Life +20
+  conditional lines (check the condition fits how you play):
+    6% increased Attack Speed if you've been Hit Recently
+
+#3  weighted +51.4% vs current tree, 10 points
+  necro  199031 (+51.4%)
+  notables: Festering Wounds, Tenfold Attacks, Careful Planning, Necrosectomy
+  small nodes: Attack Speed, Impale Magnitude and Poison Damage x3, Poison Damage, Skill Speed
+  vs current tree: Life +20
+  conditional lines (check the condition fits how you play):
+    6% increased Attack Speed if you've been Hit Recently
+
+Ids of the best tree (for --tree checks): 1053,1420,3463,4328,5162,5655,7054,7576,10364,10414,11604,12237,12925,16387,16705,17088,19530,20916,21336,21746,24647,27910,27955,29408,30634,31888,32671,32984,33387,33755,33866,34300,36479,36778,36931,37250,37691,38676,39105,42379,42750,42857,43404,43691,44683,44914,46782,47009,48198,49220,51477,51741,52695,53698,53938,56045,56453,57230,60138,61196,62984,63064,65437

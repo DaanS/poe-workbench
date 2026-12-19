@@ -1,0 +1,12 @@
+# FROZEN copy of builds/scenarios/_progress.args (2026-12-19) for tests/golden.py — do not regenerate
+# last area: Plaza of Patrons (G5_5), level 55 at 2026/12/19 01:33:24
+enemyLevel=55
+questAct 1ClearfellBeira=true
+questAct 1FreythornKing In The Mists=true
+questAct 1Ogham ManorCandlemass=true
+questAct 2Spires of DesharSisters of Garukhan Shrine=true
+questAct 3Azak BogIgnagduk=true
+questAct 3Jiquani's MachinariumBlackjaw=true
+questAct 4Eye of HinekoraSilent Hall=true
+questInterlude 2Khari CrossingMolten Shrine=false
+questInterlude 3Kriar VillageLythara=false

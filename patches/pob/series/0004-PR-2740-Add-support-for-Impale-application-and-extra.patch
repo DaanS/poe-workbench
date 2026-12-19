@@ -1,0 +1,966 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: local <local@localhost>
+Date: Sat, 19 Dec 2026 13:24:35 +0100
+Subject: [PATCH 4/9] PR #2740: Add support for Impale application and
+ extraction
+
+Upstream PR https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/2740, head 5a704b7c0cf15d992bd35a16d5c3fe2ddac9bf54, merged into local-integration as 0e5bedb182c1ae54050e8b9719b26a50daebe7bb (diff against the first parent, so it includes the merge's conflict resolution).
+---
+ spec/System/TestBuildDisplayStats_spec.lua |  47 ++++
+ spec/System/TestImpale_spec.lua            | 289 +++++++++++++++++++++
+ src/Classes/ConfigTab.lua                  |  45 +++-
+ src/Data/SkillStatMap.lua                  |  17 ++
+ src/Modules/CalcOffence.lua                | 195 ++++++++++++--
+ src/Modules/CalcPerform.lua                |  31 +++
+ src/Modules/CalcSections.lua               |  12 +
+ src/Modules/Calcs.lua                      |  13 +-
+ src/Modules/Common.lua                     |  26 ++
+ src/Modules/ConfigOptions.lua              |   3 +
+ src/Modules/ModParser.lua                  |   6 +
+ 11 files changed, 661 insertions(+), 23 deletions(-)
+ create mode 100644 spec/System/TestImpale_spec.lua
+
+diff --git a/spec/System/TestBuildDisplayStats_spec.lua b/spec/System/TestBuildDisplayStats_spec.lua
+index 181b0ac6..f151d61b 100644
+--- a/spec/System/TestBuildDisplayStats_spec.lua
++++ b/spec/System/TestBuildDisplayStats_spec.lua
+@@ -163,6 +163,53 @@ describe("Build display stats", function()
+ 		assert.is_true(hasMainHandModifiers)
+ 	end)
+ 
++	local function checkStat(label, value)
++		local line = getSidebarLine(label)
++		assert.is_not_nil(line, label)
++		assert.are.equal("^7" .. formatNumSep(string.format("%.1f", value)), line[2], label)
++	end
++
++	local function compareImpale(attack)
++		build.itemsTab:AddItem(new("Item"):Item("New Item\nSlim Mace"))
++		build.skillsTab:PasteSocketGroup("Bonestorm 20/0  1")
++		build.skillsTab:PasteSocketGroup(attack)
++		build.mainSocketGroup = 2
++		build.calcsTab.input.skill_number = 2
++		build.skillsTab.socketGroupList[2].includeInFullDPS = true
++		build.configTab:BuildModList()
++		runCallback("OnFrame")
++		local base = build.calcsTab.mainOutput
++		local source = build.skillsTab.socketGroupList[1].displaySkillList[1]
++		build.configTab.input.impaleSource = getImpaleSourceId(source, build.calcsTab.mainEnv)
++		build.buildFlag = true
++		runCallback("OnFrame")
++		return base, build.calcsTab.mainOutput
++	end
++
++	it("includes Impale once in Rolling Slam's Average Damage", function()
++		local base, out = compareImpale("Rolling Slam 1/0  1")
++		assert.is_true(out.ImpaleExtractAverageDamage > 0)
++		checkStat("Average Damage", base.AverageDamage + out.ImpaleExtractAverageDamage)
++		assert.is_nil(getSidebarLine("Impale Damage"))
++		assert.is_nil(getSidebarLine("Damage inc. Impale"))
++		assert.is_not_nil(build.calcsTab.calcsEnv.player.breakdown.ImpaleExtractAverageDamage)
++	end)
++
++	it("includes Impale once in Hit DPS and adds poison separately for a dual-wield attack", function()
++		build.itemsTab:AddItem(new("Item"):Item("New Item\nSlim Mace\nHits can't be Evaded"))
++		build.configTab.input.enemyEvasion = 1000
++		build.configTab.input.customMods = "100% chance to Poison on Hit"
++		local base, out = compareImpale("skillId:MeleeMaceMacePlayer Mace Strike 20/0  1")
++		assert.are_not.equal(out.MainHand.HitChance, out.OffHand.HitChance)
++		assert.is_true(out.PoisonDPS > base.PoisonDPS)
++		checkStat("Hit DPS", base.TotalDPS + out.ImpaleExtractDPS)
++		checkStat("Total DPS inc. Poison", out.TotalDPS + out.PoisonDPS)
++		assert.near(out.TotalDPS + out.PoisonDPS, out.FullDPS, 0.001)
++		assert.is_nil(getSidebarLine("Impale DPS"))
++		assert.is_nil(getSidebarLine("Total DPS inc. Impale"))
++		assert.is_not_nil(build.calcsTab.calcsEnv.player.breakdown.ImpaleExtractDPS)
++	end)
++
+ 	it("uses off-hand breakdowns for shield attacks", function()
+ 		build.itemsTab:CreateDisplayItemFromRaw("New Item\nShortsword\nQuality: 0")
+ 		build.itemsTab:AddDisplayItem()
+diff --git a/spec/System/TestImpale_spec.lua b/spec/System/TestImpale_spec.lua
+new file mode 100644
+index 00000000..d0b01c58
+--- /dev/null
++++ b/spec/System/TestImpale_spec.lua
+@@ -0,0 +1,289 @@
++describe("PoE2 Impale", function()
++	local input, groups
++
++	local function recalculate(uptime)
++		if uptime then
++			input.impaleUptime = uptime
++		end
++		build.configTab:BuildModList()
++		build.buildFlag = true
++		runCallback("OnFrame")
++		return build.calcsTab.mainOutput
++	end
++
++	local function sourceLabel()
++		build.configTab:UpdateImpaleSourceList(true)
++		return build.configTab.varControls.impaleSource:GetSelValueByKey("label")
++	end
++
++	before_each(function()
++		newBuild()
++		build.itemsTab:AddItem(new("Item"):Item("New Item\nSlim Mace"))
++		build.skillsTab:PasteSocketGroup("Bonestorm 20/0  1")
++		build.skillsTab:PasteSocketGroup("Rolling Slam 1/0  1")
++		build.mainSocketGroup = 2
++		build.calcsTab.input.skill_number = 2
++		input, groups = build.configTab.input, build.skillsTab.socketGroupList
++		recalculate()
++		input.impaleSource = getImpaleSourceId(groups[1].displaySkillList[1], build.calcsTab.mainEnv)
++	end)
++
++	it("stores Bonestorm's pre-mitigation physical damage with source magnitude modifiers", function()
++		assert.are.equal(100, input.impaleUptime)
++		input.customMods = "Never deal Critical Hits"
++		build.mainSocketGroup = 1
++		local hit = recalculate().PhysicalStoredHitAvg
++		build.mainSocketGroup = 2
++		-- 30% stored with Bonestorm's 200% more magnitude.
++		local base = recalculate()
++		assert.is_true(base.ImpaleExtractDPS > 0)
++		assert.near(hit * 0.9, base.ImpaleSourceMagnitude, 0.001)
++		local breakdown = build.calcsTab.mainEnv.player.breakdown
++		local stored = table.concat(breakdown.ImpaleSourceMagnitude, "\n")
++		assert.matches(string.format("%.1f ^8(Bonestorm", hit), stored, nil, true)
++		assert.matches("x 30%", stored, nil, true)
++		assert.matches("x 3.000", stored, nil, true)
++		assert.matches(stored, table.concat(breakdown.ImpaleExtractAverageDamage, "\n"), nil, true)
++		input.customMods = "Never deal Critical Hits\n100% increased Impale Magnitude\n40% increased Magnitude of Impales inflicted with Spells"
++		assert.near(hit * 0.9 * 2.4, recalculate().ImpaleSourceMagnitude, 0.001)
++	end)
++
++	it("stacks tree and item extraction chances independently of the uptime cap", function()
++		for _, id in ipairs({ 8246, 63365 }) do -- 15% and 25% additional extraction
++			build.spec.nodes[id].alloc = true
++			build.spec.allocNodes[id] = build.spec.nodes[id]
++		end
++		assert.near(1.4, recalculate().ImpalesPerHit, 0.0001)
++		build.itemsTab:AddItem(new("Item"):Item("New Item\nGold Ring\n+10% Surpassing chance to extract an additional Impale"))
++		local uptime = build.configTab.varControls.impaleUptime
++		uptime:SetText("150", true)
++		assert.are.equal("100", uptime.buf)
++		assert.are.equal(100, input.impaleUptime)
++		assert.near(1.5, recalculate().ImpalesPerHit, 0.0001)
++		assert.near(1.5, build.calcsTab.calcsOutput.ImpalesPerHit, 0.0001)
++		assert.is_true(build.calcsTab:CheckFlag({ flag = "impaleExtract" }))
++		for _, percent in ipairs({ 50, 0 }) do
++			uptime:SetText(tostring(percent), true)
++			assert.near(1.5 * percent / 100, recalculate().ImpalesPerHit, 0.0001)
++			local lines = build.calcsTab.calcsEnv.player.breakdown.ImpalesPerHit
++			assert.matches("1.50", lines[1], nil, true)
++			assert.are.equal(string.format("x %.2f%% ^8(uptime)", percent), lines[2])
++		end
++	end)
++
++	it("weights whole hits after armour and counts extraction once in Full DPS", function()
++		groups[2].includeInFullDPS = true
++		input.enemyArmour = 1000
++		local function extract(chance, uptime)
++			input.customMods = "Never deal Critical Hits\n" .. chance .. "% Surpassing chance to extract an additional Impale"
++			return recalculate(uptime)
++		end
++		local base = extract(0, 0)
++		local one, two, three = extract(0, 100).TotalDPS, extract(100, 100).TotalDPS, extract(200, 100).TotalDPS
++		assert.is_true(base.TotalDPS < one and one < two and two < three)
++		local function check(chance, uptime, count, dps)
++			local out = extract(chance, uptime)
++			assert.are.equal(count, out.ImpalesPerHit)
++			assert.near(dps, out.TotalDPS, 0.001)
++			assert.near(dps, out.FullDPS, 0.001)
++			assert.near(dps - base.TotalDPS, out.ImpaleExtractDPS, 0.001)
++			assert.near(base.MainHand.PhysicalStoredHitAvg + out.ImpaleSourceMagnitude * count, out.MainHand.PhysicalStoredHitAvg, 0.001)
++		end
++		check(50, 100, 1.5, (one + two) / 2)
++		check(50, 50, 0.75, base.TotalDPS / 2 + (one + two) / 4)
++		check(150, 100, 2.5, (two + three) / 2)
++		check(150, 150, 2.5, (two + three) / 2)
++		local lines = table.concat(build.calcsTab.mainEnv.player.breakdown.ImpaleExtractAverageDamage, "\n")
++		assert.matches("%-%d+%.%d+ %^8%(enemy physical damage reduction", lines)
++	end)
++
++	it("shows the gain from Crush separately from increased damage taken", function()
++		input.enemyArmour = 0
++		input.conditionEnemyCrushed = true
++		input.customMods = "Nearby Enemies take 20% increased Physical Damage"
++		local out = recalculate()
++		local raw = out.ImpaleSourceMagnitude * out.ImpalesPerHit
++		local lines = table.concat(build.calcsTab.mainEnv.player.breakdown.ImpaleExtractAverageDamage, "\n")
++		assert.matches(string.format("+%.2f ^8(enemy damage taken", raw * 0.2), lines, nil, true)
++		assert.matches(string.format("+%.2f ^8(enemy physical damage reduction", raw * 1.2 * 0.15), lines, nil, true)
++		assert.matches("Crushed", lines)
++		assert.near(raw * 1.2 * 1.15, out.ImpaleAddedDamage, 0.001)
++	end)
++
++	it("scores Bonestorm spell damage and extra extractions equally in both hit DPS reports", function()
++		local stats = {}
++		for _, stat in ipairs(build.treeTab.powerStatList) do
++			stats[stat.label] = stat
++		end
++		local function score(node, uptime)
++			recalculate(uptime)
++			local calc, base = build.calcsTab:GetMiscCalculator()
++			local modified = calc({ addNodes = { [node] = true } }, false, nil, true)
++			local gain = build.calcsTab:CalculatePowerStat(stats["Impale + Hit DPS"], modified, base)
++			assert.near(gain, build.calcsTab:CalculatePowerStat(stats["Hit DPS"], modified, base), 0.001)
++			assert.near(modified.ImpaleExtractDPS - base.ImpaleExtractDPS, gain, 0.001)
++			return gain
++		end
++		assert.is_true(score(build.spec.nodes[8246], 50) > 0)
++		local spell = build.spec.nodes[6008] -- 10% increased Spell Damage
++		assert.are.equal(0, score(spell, 0))
++		local half, full = score(spell, 50), score(spell, 100)
++		assert.is_true(full > 0)
++		assert.near(full / 2, half, 0.001)
++		local before = build.calcsTab.mainOutput.TotalDPS
++		spell.alloc = true
++		build.spec.allocNodes[spell.id] = spell
++		assert.near(before + full, recalculate().TotalDPS, 0.001)
++	end)
++
++	it("only lists skills that can store physical damage before a source is selected", function()
++		input.impaleSource = ""
++		recalculate()
++		build.configTab:UpdateImpaleSourceList()
++		local control = build.configTab.varControls.impaleSource
++		assert.are.equal(2, #control.list)
++		assert.are.equal("Bonestorm", control.list[2].label)
++		input.customMods = "100% of Physical Damage Converted to Fire Damage"
++		recalculate()
++		build.configTab:UpdateImpaleSourceList()
++		assert.are.equal(1, #control.list)
++		assert.are.equal("None", control.list[1].label)
++	end)
++
++	it("allows Poisonburst Arrow to extract but prevents its non-hitting burst from extracting or applying Impale", function()
++		local bow = new("Item"):Item("New Item\nCrude Bow")
++		build.itemsTab:AddItem(bow, true)
++		build.itemsTab.slots["Weapon 1"]:SetSelItemId(bow.id)
++		build.skillsTab:PasteSocketGroup("Poisonburst Arrow 10/0  1")
++		build.mainSocketGroup = #groups
++		local gem = groups[#groups].gemList[1]
++		assert.are.equal(1, recalculate().ImpalesPerHit)
++		gem.statSet = { PoisonBurstArrowPlayer = 2 }
++		local poison = recalculate(0).PoisonDPS
++		assert.is_true(poison > 0)
++		local burst = recalculate(100)
++		assert.are.equal(poison, burst.PoisonDPS)
++		assert.are.equal(0, burst.ImpalesPerHit)
++		assert.are.equal(0, burst.ImpaleSourceMagnitude)
++		input.customMods = "100% chance to Impale Enemies on Hit with Attacks"
++		assert.are.equal(0, recalculate().ImpaleSourceDamage)
++	end)
++
++	it("allows the same skill to apply on crits and extract on non-crits without feedback", function()
++		input.impaleSource = getImpaleSourceId(groups[2].displaySkillList[1], build.calcsTab.mainEnv)
++		input.customMods = "Critical Hits Impale\n+10% to critical hit chance"
++		local base = recalculate(0)
++		assert.are.equal("Rolling Slam", sourceLabel())
++		local out = recalculate(100)
++		local hand = out.MainHand
++		assert.is_true(hand.CritChance > 0 and hand.CritChance < 100)
++		assert.near(base.MainHand.PhysicalStoredCritAvg * 0.3, out.ImpaleSourceMagnitude, 0.001)
++		assert.are.equal(base.ImpaleSourceMagnitude, out.ImpaleSourceMagnitude)
++		assert.near(1 - hand.CritChance / 100, hand.ImpalesPerHit, 0.0001)
++		assert.is_true(hand.PhysicalHitAverage > base.MainHand.PhysicalHitAverage)
++		assert.are.equal(base.MainHand.PhysicalCritAverage, hand.PhysicalCritAverage)
++		input.customMods = "Critical Hits Impale\nNever deal Critical Hits"
++		recalculate()
++		assert.are.equal("Unavailable (reselect)", sourceLabel())
++	end)
++
++	it("excludes hits that can apply Impale or cannot extract it", function()
++		input.customMods = "Critical Hits cannot Extract Impale\n+10% to critical hit chance"
++		local hand = recalculate().MainHand
++		assert.near(1 - hand.CritChance / 100, hand.ImpalesPerHit, 0.0001)
++		input.customMods = "100% chance to Impale Enemies on Hit with Attacks"
++		assert.are.equal(0, recalculate().ImpaleExtractDPS)
++	end)
++
++	it("skips extraction and source calculations for spells", function()
++		build.mainSocketGroup = 1
++		assert.are.equal(0, recalculate().ImpaleExtractDPS)
++		local calc = build.calcsTab:GetMiscCalculator()
++		local activeSkill = spy.on(build.calcsTab.calcs, "buildActiveSkill")
++		calc({ addNodes = { [build.spec.nodes[6008]] = true } }, false, nil, true)
++		activeSkill:revert()
++		assert.spy(activeSkill).was_not.called()
++	end)
++
++	it("restores the calculation cache on source failure", function()
++		recalculate()
++		local calcs, cache = build.calcsTab.calcs, GlobalCache.cachedData.CALCULATOR
++		local source = stub(calcs, "buildActiveSkill", function() error("Impale source failure", 0) end)
++		local ok, err = pcall(calcs.getMiscCalculator, build)
++		source:revert()
++		local restored = GlobalCache.cachedData.CALCULATOR == cache
++		GlobalCache.cachedData.CALCULATOR = cache
++		assert.is_false(ok)
++		assert.are.equal("Impale source failure", err)
++		assert.is_true(restored)
++	end)
++
++	it("preserves a renamed source and uptime across save and reload", function()
++		assert.are.equal("Bonestorm", sourceLabel())
++		local dps = recalculate(37).TotalDPS
++		groups[1].label = "Renamed"
++		assert.near(dps, recalculate().TotalDPS, 0.001)
++		loadBuildFromXML(assert(build:SaveDB("Renamed source")))
++		assert.are.equal(37, build.configTab.input.impaleUptime)
++		assert.are.equal("Bonestorm", sourceLabel())
++		assert.near(dps, build.calcsTab.mainOutput.TotalDPS, 0.001)
++	end)
++
++	it("doesn't silently switch to a different copy of Bonestorm", function()
++		groups[1].label = "Primary"
++		build.skillsTab:PasteSocketGroup("Label: Secondary\nBonestorm 10/0  1")
++		build.mainSocketGroup = 2
++		recalculate()
++		input.impaleSource = getImpaleSourceId(groups[1].displaySkillList[1], build.calcsTab.mainEnv)
++		assert.is_true(recalculate().ImpaleExtractDPS > 0)
++		local last = #groups
++		assert.are.equal("Bonestorm", groups[last].gemList[1].nameSpec)
++		groups[1], groups[last] = groups[last], groups[1]
++		assert.are.equal(0, recalculate().ImpaleExtractDPS)
++		assert.are.equal("Unavailable (reselect)", sourceLabel())
++	end)
++
++	it("keeps cross-set buffs on the Impale source when choosing a different main skill", function()
++		local mace = new("Item"):Item("New Item\nSlim Mace\n+5 to Level of all Minion Skills")
++		build.itemsTab:AddItem(mace, true)
++		build.itemsTab.slots["Weapon 1 Swap"]:SetSelItemId(mace.id)
++		build.skillsTab:PasteSocketGroup("Weapon Set: Set 2\nSoul Offering 10/0  1")
++		groups[1].set2 = false
++		groups[2].set1 = false
++		groups[2].includeInFullDPS = true
++		build.mainSocketGroup = 2
++		local slam = recalculate()
++		assert.is_true(slam.ImpaleExtractDPS > 0)
++		build.mainSocketGroup = 1
++		assert.near(slam.TotalDPS, recalculate().FullDPS, 0.001)
++	end)
++
++	it("updates Full DPS when the source is supported or disabled", function()
++		groups[2].includeInFullDPS = true
++		local base = recalculate()
++		table.insert(groups[1].gemList, { nameSpec = "Controlled Destruction", level = 1, quality = 0, enabled = true, count = 1, enableGlobal1 = true, enableGlobal2 = true })
++		build.skillsTab:ProcessSocketGroup(groups[1])
++		local supported = recalculate()
++		assert.is_true(supported.ImpaleExtractDPS > base.ImpaleExtractDPS)
++		assert.is_true(supported.FullDPS > base.FullDPS)
++		groups[1].gemList[1].enabled = false
++		assert.near(base.TotalDPS - base.ImpaleExtractDPS, recalculate().FullDPS, 0.001)
++	end)
++
++	it("calculates a triggered source without recursion", function()
++		build.skillsTab:PasteSocketGroup("Cast on Critical 20/0  1\nBone Cage 20/0  1")
++		input.customMods = "+1000 to Spirit\n+10% to critical hit chance\n100% chance to impale on spell hit"
++		local trigger = #groups
++		groups[trigger].mainActiveSkill = 2
++		build.mainSocketGroup = trigger
++		assert.is_true(recalculate().SkillTriggerRate > 0)
++		local env = build.calcsTab.mainEnv
++		assert.are.equal("Bone Cage", env.player.mainSkill.activeEffect.grantedEffect.name)
++		input.impaleSource = getImpaleSourceId(env.player.mainSkill, env)
++		build.mainSocketGroup = 2
++		local dps = recalculate().ImpaleExtractDPS
++		assert.are.equal("Bone Cage", sourceLabel())
++		assert.is_true(dps > 0)
++		assert.near(dps, recalculate().ImpaleExtractDPS, 0.001)
++	end)
++end)
+diff --git a/src/Classes/ConfigTab.lua b/src/Classes/ConfigTab.lua
+index 59e23523..ef143277 100644
+--- a/src/Classes/ConfigTab.lua
++++ b/src/Classes/ConfigTab.lua
+@@ -316,14 +316,20 @@ function ConfigTabClass:ConfigTab(build)
+ 					if placeholder then
+ 						self.configSets[self.activeConfigSetId].placeholder[varData.var] = tonumber(buf)
+ 					else
+-						self.configSets[self.activeConfigSetId].input[varData.var] = tonumber(buf)
++						local value = tonumber(buf)
++						if varData.var == "impaleUptime" and value and (value < 0 or value > 100) then
++							value = m_min(m_max(value, 0), 100)
++							control:SetText(value)
++						end
++						self.configSets[self.activeConfigSetId].input[varData.var] = value
+ 						self:AddUndoState()
+ 						self:BuildModList()
+ 					end
+ 					self.build.buildFlag = true
+ 				end)
+ 			elseif varData.type == "list" then
+-				control = new("DropDownControl"):DropDownControl({ "TOPLEFT", lastSection, "TOPLEFT" }, { 234, 0, 118, 16 }, varData.list, function(index, value)
++				local list = varData.var == "impaleSource" and copyTable(varData.list) or varData.list
++				control = new("DropDownControl"):DropDownControl({ "TOPLEFT", lastSection, "TOPLEFT" }, { 234, 0, 118, 16 }, list, function(index, value)
+ 					self.configSets[self.activeConfigSetId].input[varData.var] = value.val
+ 					self:AddUndoState()
+ 					self:BuildModList()
+@@ -1074,7 +1080,41 @@ function ConfigTabClass:Save(xml)
+ 	end
+ end
+ 
++function ConfigTabClass:UpdateImpaleSourceList(force)
++	local control = self.varControls.impaleSource
++	local env = self.build.calcsTab and self.build.calcsTab.mainEnv
++	if not control or not env or not env.player or not env.player.activeSkillList then
++		return
++	end
++	if not force and self.impaleSourceRevision == self.build.outputRevision then
++		return
++	end
++	self.impaleSourceRevision = self.build.outputRevision
++	local selected = self.configSets[self.activeConfigSetId].input.impaleSource or ""
++	local list = { { val = "", label = "None" } }
++	local selectedFound = selected == ""
++	local cache = GlobalCache.cachedData.MAIN
++	for _, skill in ipairs(env.player.activeSkillList) do
++		local uuid = cacheSkillUUID(skill, env)
++		if not cache[uuid] and skill.socketGroup then
++			self.build.skillsTab:EnsureSocketGroupDisplaySkills(skill.socketGroup)
++		end
++		if cache[uuid] and (cache[uuid].Env.player.output.ImpaleSourceDamage or 0) > 0 then
++			local id = getImpaleSourceId(skill, env, selected)
++			t_insert(list, { val = id, label = skill.activeEffect.grantedEffect.name })
++			selectedFound = selectedFound or id == selected
++		end
++	end
++	if not selectedFound then
++		t_insert(list, { val = selected, label = "Unavailable (reselect)" })
++	end
++	control:SetList(list)
++	control.selIndex = 1
++	control:SelByValue(selected, "val")
++end
++
+ function ConfigTabClass:UpdateControls()
++	self:UpdateImpaleSourceList(true)
+ 	for var, control in pairs(self.varControls) do
+ 		if control._className == "EditControl" or control._className == "ResizableEditControl" then
+ 			control:SetText(tostring(self.configSets[self.activeConfigSetId].input[var] or ""))
+@@ -1091,6 +1131,7 @@ function ConfigTabClass:UpdateControls()
+ end
+ 
+ function ConfigTabClass:Draw(viewPort, inputEvents)
++	self:UpdateImpaleSourceList()
+ 	self.x = viewPort.x
+ 	self.y = viewPort.y
+ 	self.width = viewPort.width
+diff --git a/src/Data/SkillStatMap.lua b/src/Data/SkillStatMap.lua
+index 9c3a3553..226fe28e 100644
+--- a/src/Data/SkillStatMap.lua
++++ b/src/Data/SkillStatMap.lua
+@@ -2464,6 +2464,23 @@ return function(mod, flag, skill)
+ ["impale_debuff_effect_+%"] = {
+ 	mod("ImpaleEffect", "INC", nil)
+ },
++["inflict_impale_X_times_on_hit"] = {
++	-- This counts applications per hit. Each such hit is guaranteed to Impale.
++	mod("ImpaleChance", "BASE", nil),
++	value = 100,
++},
++["impale_magnitude_+%"] = {
++	mod("ImpaleEffect", "INC", nil)
++},
++["active_skill_impale_magnitude_+%_final"] = {
++	mod("ImpaleEffect", "MORE", nil)
++},
++["cannot_extract_impale"] = {
++	flag("CannotExtractImpale")
++},
++["cannot_consume_impale"] = {
++	flag("CannotExtractImpale")
++},
+ ["spell_impale_on_crit_%_chance"] = {
+ 	mod("ImpaleChance", "BASE", nil, ModFlag.Spell, 0, { type = "Condition", var = "CriticalStrike" })
+ },
+diff --git a/src/Modules/CalcOffence.lua b/src/Modules/CalcOffence.lua
+index 9b3c8441..0cd92132 100644
+--- a/src/Modules/CalcOffence.lua
++++ b/src/Modules/CalcOffence.lua
+@@ -484,6 +484,12 @@ local function calcHitResist(resist, minPen, pen, cannotElePenIgnore, ignoreNonN
+ 	return cannotElePenIgnore and resist or calcPenResist(resist, minPen, pen)
+ end
+ 
++local function physicalHitReduction(damage, armour, armourMult, armourEffect, flatReduction, reductionEffect)
++	local reduction = flatReduction + calcs.armourReductionF(armour, damage * armourMult) * armourEffect
++	reduction = m_min(m_max(-data.misc.NegArmourDmgBonusCap, reduction), data.misc.EnemyPhysicalDamageReductionCap)
++	return reduction > 0 and reduction * reductionEffect or reduction
++end
++
+ -- Generic multi-instance effective roll helpers (reusable for leech, ailments, etc.)
+ 
+ --- Calculates the expected effective roll range for effects with limited active instances
+@@ -700,6 +706,8 @@ function calcs.offence(env, actor, activeSkill)
+ 		output.CombinedDPS = 0
+ 		return
+ 	end
++	skillFlags.impaleExtract = false
++	output.ImpaleSourceMagnitude = env.impaleStoredDamage or 0
+ 
+ 	-- Calculate armour break
+ 	output.ArmourBreakPerHit = calcLib.val(skillModList, "ArmourBreakPerHit", skillCfg)
+@@ -3607,6 +3615,9 @@ function calcs.offence(env, actor, activeSkill)
+ 		return not skillModList:Flag(cfg, "Ignore"..damageType.."Resistance", isElemental[damageType] and "IgnoreElementalResistances" or nil) and not enemyDB:Flag(nil, "SelfIgnore"..damageType.."Resistance")
+ 	end
+ 	--Calculate damage (exerts, crits, ruthless, DPS, etc)
++	local impaleTakenAdjustment = 0
++	local impaleUptime = (env.impaleStoredDamage or 0) > 0 and m_min(m_max(tonumber(env.configInput.impaleUptime) or 100, 0), 100) / 100 or 0
++	local impalesAtFullUptime
+ 	for _, pass in ipairs(passList) do
+ 		globalOutput, globalBreakdown = output, breakdown
+ 		local source = pass.source
+@@ -4391,6 +4402,14 @@ function calcs.offence(env, actor, activeSkill)
+ 		-- Calculate hit damage for each damage type
+ 		local totalHitMin, totalHitMax, totalHitAvg = 0, 0, 0
+ 		local totalCritMin, totalCritMax, totalCritAvg = 0, 0, 0
++		output.ImpaleSourcePhysical = 0
++		output.ImpaleSourceDamage = 0
++		output.ImpaleSourceWeight = 0
++		output.ImpaleAddedDamage = 0
++		output.ImpalesPerHit = 0
++		-- The source selector reads each skill's cached MAIN result, even before a source is selected.
++		local checkImpaleSource = env.impaleSourceOnly or (env.mode == "MAIN" and actor == env.player and skillModList:HasMod("BASE", cfg, "ImpaleChance"))
++		local checkImpaleExtraction = (env.impaleStoredDamage or 0) > 0 and actor == env.player and skillFlags.attack
+ 
+ 		for pass = 1, 2 do
+ 			-- Pass 1 is critical strike damage, pass 2 is non-critical strike
+@@ -4458,25 +4477,50 @@ function calcs.offence(env, actor, activeSkill)
+ 					damageTypeHitAvgNotLucky = (damageTypeHitMin / 2 + damageTypeHitMax / 2)
+ 					damageTypeHitAvgLucky = (damageTypeHitMin / 3 + 2 * damageTypeHitMax / 3)
+ 					damageTypeHitAvg = damageTypeHitAvgNotLucky * (1 - damageTypeLuckyChance) + damageTypeHitAvgLucky * damageTypeLuckyChance
++					local impaleDamage, extraImpaleChance, averageImpaleDamage = 0, 0, 0
++					if damageType == "Physical" and not skillFlags.fakeHit and (checkImpaleSource or checkImpaleExtraction) then
++						local impaleCfg = copyTable(cfg, true)
++						impaleCfg.overrideCond = copyTable(cfg.overrideCond or {}, true)
++						impaleCfg.overrideCond.CriticalStrike = pass == 1
++						local impaleChance = m_min(m_max(skillModList:Sum("BASE", impaleCfg, "ImpaleChance"), 0), 100) / 100
++						if checkImpaleSource and impaleChance > 0 then
++							-- Average only hits that land and inflict Impale, including each hand's accuracy.
++							local weight = impaleChance * (output.HitChance or 100) / 100 * (pass == 1 and output.CritChance / 100 or (1 - output.CritChance / 100))
++							output.ImpaleSourceWeight = output.ImpaleSourceWeight + weight
++							output.ImpaleSourcePhysical = output.ImpaleSourcePhysical + damageTypeHitAvg * weight
++							output.ImpaleSourceDamage = output.ImpaleSourceDamage + damageTypeHitAvg * data.gameConstants.ImpalePercentage * calcLib.mod(skillModList, impaleCfg, "ImpaleEffect") * weight
++						elseif checkImpaleExtraction and impaleChance == 0 and not skillModList:Flag(impaleCfg, "CannotExtractImpale") then
++							local additional = m_max(skillModList:Sum("BASE", impaleCfg, "SurpassingImpaleExtractionChance"), 0) / 100
++							-- Each full 100% guarantees another extraction. Assume enough Impales of the source's average magnitude.
++							local guaranteed = m_floor(additional)
++							impaleDamage = env.impaleStoredDamage * (1 + guaranteed)
++							extraImpaleChance = additional - guaranteed
++							local count = 1 + additional
++							averageImpaleDamage = env.impaleStoredDamage * (impaleUptime * count)
++							output.ImpalesPerHit = output.ImpalesPerHit + count * (pass == 1 and output.CritChance / 100 or (1 - output.CritChance / 100))
++							skillFlags.impaleExtract = true
++						end
++					end
+ 
+ 					-- Store pre-resist/armour/penetration hit damage for ailment calculations
+ 					if pass == 1 then
+-						output[damageType.."StoredCombinedAvg"] = output[damageType.."StoredCombinedAvg"] + damageTypeHitAvg * (output.CritChance / 100)
+-						output[damageType.."StoredCritAvg"] = damageTypeHitAvg
+-						output[damageType.."StoredCritMin"] = damageTypeHitMin
+-						output[damageType.."StoredCritMax"] = damageTypeHitMax
++						output[damageType.."StoredCombinedAvg"] = output[damageType.."StoredCombinedAvg"] + (damageTypeHitAvg + averageImpaleDamage) * (output.CritChance / 100)
++						output[damageType.."StoredCritAvg"] = damageTypeHitAvg + averageImpaleDamage
++						output[damageType.."StoredCritMin"] = damageTypeHitMin + averageImpaleDamage
++						output[damageType.."StoredCritMax"] = damageTypeHitMax + averageImpaleDamage
+ 					else
+-						output[damageType.."StoredCombinedAvg"] = output[damageType.."StoredCombinedAvg"] + damageTypeHitAvg * (1 - output.CritChance / 100)
+-						output[damageType.."StoredHitAvg"] = damageTypeHitAvg
+-						output[damageType.."StoredHitMin"] = damageTypeHitMin
+-						output[damageType.."StoredHitMax"] = damageTypeHitMax
++						output[damageType.."StoredCombinedAvg"] = output[damageType.."StoredCombinedAvg"] + (damageTypeHitAvg + averageImpaleDamage) * (1 - output.CritChance / 100)
++						output[damageType.."StoredHitAvg"] = damageTypeHitAvg + averageImpaleDamage
++						output[damageType.."StoredHitMin"] = damageTypeHitMin + averageImpaleDamage
++						output[damageType.."StoredHitMax"] = damageTypeHitMax + averageImpaleDamage
+ 					end
+ 
+-					if (damageTypeHitMin ~= 0 or damageTypeHitMax ~= 0) and env.mode_effective then
++					if (damageTypeHitMin ~= 0 or damageTypeHitMax ~= 0 or impaleDamage > 0) and env.mode_effective then
+ 						-- Apply enemy resistances and damage taken modifiers
+ 						local resist = 0
+ 						local pen = 0
+ 						local minPen = 0
++						local impaleResist, extraImpaleResist = 0, 0
+ 						local sourceRes = damageType
+ 						local takenInc = enemyDB:Sum("INC", cfg, "DamageTaken", damageType.."DamageTaken")
+ 						local takenMore = enemyDB:More(cfg, "DamageTaken", damageType.."DamageTaken")
+@@ -4494,7 +4538,6 @@ function calcs.offence(env, actor, activeSkill)
+ 							local chanceIgnoreEnemyArmour = m_min(skillModList:Sum("BASE", cfg, "ChanceToIgnoreEnemyArmour") / 100, 1)
+ 							local ignoreEnemyArmour = skillModList:Flag(cfg, "IgnoreEnemyArmour") and enemyArmour or calcLib.val(enemyDB, "IgnoreArmour") -- check for mods that ignore Armour
+ 							if ignoreEnemyArmour and (enemyArmour > 0) then enemyArmour = m_max(enemyArmour - ignoreEnemyArmour, 0) end -- subtract ignored value up to zero, if Armour is still positive (to allow future support of negative Armour)
+-							local armourReduction = calcs.armourReductionF(enemyArmour, damageTypeHitAvg * skillModList:More(cfg, "CalcArmourAsThoughDealing"))
+ 							local ChanceToIgnoreEnemyPhysicalDamageReduction = m_min(skillModList:Sum("BASE", cfg, "ChanceToIgnoreEnemyPhysicalDamageReduction"), 100)
+ 							if ChanceToIgnoreEnemyPhysicalDamageReduction > 0 and ChanceToIgnoreEnemyPhysicalDamageReduction < 100 then
+ 								if env.configInput.ChanceToIgnoreEnemyPhysicalDamageReductionMode == "MAX" then
+@@ -4503,11 +4546,19 @@ function calcs.offence(env, actor, activeSkill)
+ 									ChanceToIgnoreEnemyPhysicalDamageReduction = 0
+ 								end
+ 							end
+-							if skillModList:Flag(cfg, "IgnoreEnemyPhysicalDamageReduction") or ChanceToIgnoreEnemyPhysicalDamageReduction >= 100 then
+-								resist = 0
+-							else
+-								resist = m_min(m_max(-data.misc.NegArmourDmgBonusCap, enemyDB:Sum("BASE", nil, "PhysicalDamageReduction") + skillModList:Sum("BASE", cfg, "EnemyPhysicalDamageReduction") + armourReduction * (1 - chanceIgnoreEnemyArmour)), data.misc.EnemyPhysicalDamageReductionCap)
+-								resist = resist > 0 and resist * (1 - (skillModList:Sum("BASE", nil, "PartialIgnoreEnemyPhysicalDamageReduction") / 100 + ChanceToIgnoreEnemyPhysicalDamageReduction / 100)) or resist
++							if not skillModList:Flag(cfg, "IgnoreEnemyPhysicalDamageReduction") and ChanceToIgnoreEnemyPhysicalDamageReduction < 100 then
++								local armourMult = skillModList:More(cfg, "CalcArmourAsThoughDealing")
++								local armourEffect = 1 - chanceIgnoreEnemyArmour
++								local flatReduction = enemyDB:Sum("BASE", nil, "PhysicalDamageReduction") + skillModList:Sum("BASE", cfg, "EnemyPhysicalDamageReduction")
++								local reductionEffect = 1 - (skillModList:Sum("BASE", nil, "PartialIgnoreEnemyPhysicalDamageReduction") / 100 + ChanceToIgnoreEnemyPhysicalDamageReduction / 100)
++								resist = physicalHitReduction(damageTypeHitAvg, enemyArmour, armourMult, armourEffect, flatReduction, reductionEffect)
++								if impaleDamage > 0 then
++									local combined = damageTypeHitAvg + impaleDamage
++									impaleResist = physicalHitReduction(combined, enemyArmour, armourMult, armourEffect, flatReduction, reductionEffect)
++									if extraImpaleChance > 0 then
++										extraImpaleResist = physicalHitReduction(combined + env.impaleStoredDamage, enemyArmour, armourMult, armourEffect, flatReduction, reductionEffect)
++									end
++								end
+ 							end
+ 						else
+ 							resist = calcResistForType(damageType, cfg)
+@@ -4580,9 +4631,28 @@ function calcs.offence(env, actor, activeSkill)
+ 							end
+ 							effMult = effMult * (1 - effectiveResist / 100)
+ 						end
+-						damageTypeHitMin = damageTypeHitMin * effMult
+-						damageTypeHitMax = damageTypeHitMax * effMult
+-						damageTypeHitAvg = damageTypeHitAvg * effMult
++						if impaleDamage > 0 then
++							-- Armour is nonlinear. Weight the unassisted, guaranteed and extra-extraction hits after mitigation.
++							local taken = (1 + takenInc / 100) * takenMore
++							local guaranteed = impaleUptime * (1 - extraImpaleChance) * taken * (usesResistance and (1 - calcHitResist(impaleResist, 0, 0, false, ignoreNonNegativeEleRes) / 100) or 1)
++							local extra = impaleUptime * extraImpaleChance * taken * (usesResistance and (1 - calcHitResist(extraImpaleResist, 0, 0, false, ignoreNonNegativeEleRes) / 100) or 1)
++							local hitMult = (1 - impaleUptime) * effMult + guaranteed + extra
++							local added = impaleDamage * (guaranteed + extra) + env.impaleStoredDamage * extra
++							local gain = damageTypeHitAvg * (hitMult - effMult) + added
++							local weight = pass == 1 and output.CritChance / 100 or (1 - output.CritChance / 100)
++							output.ImpaleAddedDamage = output.ImpaleAddedDamage + gain * weight
++							if breakdown then
++								-- Isolate damage taken modifiers so the remaining difference is the effect of physical reduction on the whole hit.
++								impaleTakenAdjustment = impaleTakenAdjustment + averageImpaleDamage * (taken - 1) * weight
++							end
++							damageTypeHitMin = damageTypeHitMin * hitMult + added
++							damageTypeHitMax = damageTypeHitMax * hitMult + added
++							damageTypeHitAvg = damageTypeHitAvg * hitMult + added
++						else
++							damageTypeHitMin = damageTypeHitMin * effMult
++							damageTypeHitMax = damageTypeHitMax * effMult
++							damageTypeHitAvg = damageTypeHitAvg * effMult
++						end
+ 						output[damageType.."EffMult"] = effMult
+ 						local breakdownResist = invertChance > 0 and resist or normalHitResist
+ 						if pass == 2 and breakdown and (effMult ~= 1 or sourceRes ~= damageType or invertChance > 0) and cannotElePenIgnore then
+@@ -4592,6 +4662,11 @@ function calcs.offence(env, actor, activeSkill)
+ 							t_insert(breakdown[damageType], s_format("x %.3f ^8(effective DPS modifier)", effMult))
+ 							breakdown[damageType.."EffMult"] = breakdown.effMult(damageType, breakdownResist, pen, takenInc, effMult, takenMore, sourceRes, usesResistance, invertChance, minPen, effectiveResist, normalHitResist, invertedHitResist)
+ 						end
++					elseif impaleDamage > 0 then
++						output.ImpaleAddedDamage = output.ImpaleAddedDamage + averageImpaleDamage * (pass == 1 and output.CritChance / 100 or (1 - output.CritChance / 100))
++						damageTypeHitMin = damageTypeHitMin + averageImpaleDamage
++						damageTypeHitMax = damageTypeHitMax + averageImpaleDamage
++						damageTypeHitAvg = damageTypeHitAvg + averageImpaleDamage
+ 					end
+ 					if pass == 2 and breakdown then
+ 						t_insert(breakdown[damageType], s_format("= %d to %d", damageTypeHitMin, damageTypeHitMax))
+@@ -4843,6 +4918,9 @@ function calcs.offence(env, actor, activeSkill)
+ 			end
+ 		end
+ 		output.AverageDamage = output.AverageHit * output.HitChance / 100
++		-- Informational only: this contribution is already included in the hit and TotalDPS.
++		output.ImpaleExtractAverageDamage = output.ImpaleAddedDamage * output.HitChance / 100
++		output.ImpaleExtractDPS = output.ImpaleExtractAverageDamage * (globalOutput.HitSpeed or globalOutput.Speed) * output.DpsMultiplier * quantityMultiplier
+ 		globalOutput.AverageBurstHits = output.AverageBurstHits or 1
+ 		local repeatPenalty = skillModList:Flag(nil, "HasSeals") and skillModList:Flag(nil, "DamageSeal") and not skillModList:Flag(nil, "NoRepeatBonuses") and calcLib.mod(skillModList, skillCfg, "SealRepeatPenalty") or 1
+ 		globalOutput.AverageBurstDamage = output.AverageDamage + output.AverageDamage * (globalOutput.AverageBurstHits - 1) * repeatPenalty or 0
+@@ -5003,6 +5081,27 @@ function calcs.offence(env, actor, activeSkill)
+ 		combineStat("PvpAverageDamage", "DPS")
+ 		combineStat("DpsMultiplier", "DPS")
+ 		combineStat("TotalDPS", "DPS")
++		combineStat("ImpaleSourcePhysical", "AVERAGE")
++		combineStat("ImpaleSourceDamage", "AVERAGE")
++		combineStat("ImpaleSourceWeight", "AVERAGE")
++		combineStat("ImpaleAddedDamage", "DPS")
++		if skillFlags.impaleExtract and skillFlags.bothWeaponAttack then
++			local main, off = output.MainHand, output.OffHand
++			local hits = main.HitChance + off.HitChance
++			output.ImpalesPerHit = hits > 0 and (main.ImpalesPerHit * main.HitChance + off.ImpalesPerHit * off.HitChance) / hits or 0
++		else
++			combineStat("ImpalesPerHit", "AVERAGE")
++		end
++		if skillFlags.impaleExtract then
++			-- Keep the weighted count for the breakdown even when configured uptime is zero.
++			impalesAtFullUptime = output.ImpalesPerHit
++			output.ImpalesPerHit = impalesAtFullUptime * impaleUptime
++			for _, pass in ipairs(passList) do
++				pass.output.ImpalesPerHit = pass.output.ImpalesPerHit * impaleUptime
++			end
++		end
++		combineStat("ImpaleExtractAverageDamage", "DPS")
++		combineStat("ImpaleExtractDPS", "DPS")
+ 		combineStat("PvpTotalDPS", "DPS")
+ 		combineStat("LifeOnHit", "DPS")
+ 		combineStat("LifeOnHitRate", "DPS")
+@@ -6700,6 +6799,66 @@ function calcs.offence(env, actor, activeSkill)
+ 		end
+ 	end
+ 
++	-- The Impale + Hit DPS power report uses the full hit, even for skills that display average damage.
++	if env.mode == "CALCULATOR" then
++		output.WithImpaleDPS = output.TotalDPS
++	end
++	if breakdown and skillFlags.impaleExtract then
++		-- Use the effective multiplier across the hands and critical hits that actually apply Impale.
++		local storedFraction = data.gameConstants.ImpalePercentage
++		local magnitude = output.ImpaleSourceMagnitude / (env.impaleSourceHit * storedFraction)
++		breakdown.ImpaleSourceMagnitude = {
++			s_format("%.1f ^8(%s average physical hit before mitigation)", env.impaleSourceHit, env.impaleSourceName),
++			s_format("x %g%% ^8(base damage stored)", storedFraction * 100),
++			s_format("x %.3f ^8(Impale magnitude)", magnitude),
++			s_format("= %.2f ^8(physical damage stored per Impale)", output.ImpaleSourceMagnitude),
++		}
++		breakdown.ImpalesPerHit = {
++			s_format("%.2f ^8(average Impales per landed hit at full uptime)", impalesAtFullUptime),
++			s_format("x %.2f%% ^8(uptime)", impaleUptime * 100),
++			s_format("= %.2f ^8(Impales extracted per hit)", output.ImpalesPerHit),
++			"^8Assumes enough Impales are available during uptime.",
++		}
++		local count = output.ImpalesPerHit
++		if skillFlags.bothWeaponAttack then
++			-- Match ImpaleAddedDamage's hand weights before hit chance is applied.
++			local divisor = skillData.combinesHitsWhenDualWielding and 1 or 2
++			count = (output.MainHand.ImpalesPerHit + output.OffHand.ImpalesPerHit) / divisor
++			impaleTakenAdjustment = impaleTakenAdjustment / divisor
++		end
++		local raw = output.ImpaleSourceMagnitude * count
++		local reductionAdjustment = output.ImpaleAddedDamage - raw - impaleTakenAdjustment
++		local lines = copyTable(breakdown.ImpaleSourceMagnitude)
++		t_insert(lines, s_format("x %.2f ^8(average Impales extracted, including uptime)", count))
++		t_insert(lines, s_format("= %.2f ^8(added physical damage before mitigation)", raw))
++		if m_abs(impaleTakenAdjustment) >= 0.005 then
++			t_insert(lines, s_format("%+.2f ^8(enemy damage taken modifiers)", impaleTakenAdjustment))
++		end
++		if m_abs(reductionAdjustment) >= 0.005 then
++			t_insert(lines, s_format("%+.2f ^8(enemy physical damage reduction on the full hit)", reductionAdjustment))
++			if reductionAdjustment > 0 and enemyDB:GetCondition("Crushed") then
++				t_insert(lines, "^8Crushed can make damage reduction negative, increasing damage.")
++			end
++		end
++		t_insert(lines, s_format("= %.2f ^8(average gain per hit after mitigation)", output.ImpaleAddedDamage))
++		breakdown.ImpaleAddedDamage = lines
++
++		local gain = copyTable(lines)
++		if output.ImpaleAddedDamage > 0 and output.ImpaleExtractAverageDamage < output.ImpaleAddedDamage then
++			t_insert(gain, s_format("x %.2f%% ^8(effective chance to hit)", 100 * output.ImpaleExtractAverageDamage / output.ImpaleAddedDamage))
++		end
++		if skillFlags.showAverage then
++			t_insert(gain, s_format("= %.1f ^8(included in Average Damage)", output.ImpaleExtractAverageDamage))
++			breakdown.ImpaleExtractAverageDamage = gain
++		else
++			if output.ImpaleExtractAverageDamage > 0 then
++				t_insert(gain, s_format("x %.2f ^8(rate including DPS multipliers)", output.ImpaleExtractDPS / output.ImpaleExtractAverageDamage))
++			end
++			t_insert(gain, s_format("= %.1f ^8(included in Hit DPS)", output.ImpaleExtractDPS))
++			breakdown.ImpaleExtractDPS = gain
++		end
++	end
++
+ 	-- Calculate combined DPS estimate, including DoTs
+ 	local baseDPS = output[(skillData.showAverage and "AverageDamage") or "TotalDPS"]
+ 	output.CombinedDPS = baseDPS
+diff --git a/src/Modules/CalcPerform.lua b/src/Modules/CalcPerform.lua
+index 3f658981..f5bf229c 100644
+--- a/src/Modules/CalcPerform.lua
++++ b/src/Modules/CalcPerform.lua
+@@ -38,6 +38,36 @@ local function getCachedOutputValue(env, activeSkill, ...)
+ 	return unpack(tempValues)
+ end
+ 
++local function getImpaleStoredDamage(env)
++	local selected = env.configInput.impaleSource
++	if env.impaleSourceOnly or not selected or selected == "" then
++		return
++	end
++	local effect = env.player.mainSkill.activeEffect
++	local flags = (env.mode == "CALCS" and effect.statSetCalcs or effect.statSet).skillFlags
++	if not flags.attack or flags.disable or flags.fakeHit then
++		return
++	end
++	for _, skill in ipairs(env.player.activeSkillList) do
++		if getImpaleSourceId(skill, env, selected) == selected then
++			-- A source and its triggers must not populate the normal skill cache.
++			local savedCache = GlobalCache.cachedData[env.mode]
++			GlobalCache.cachedData[env.mode] = {}
++			local ok, sourceEnv = pcall(calcs.buildActiveSkill, env, env.mode, skill, nil, nil, true)
++			GlobalCache.cachedData[env.mode] = savedCache
++			if not ok then
++				error(sourceEnv, 0)
++			end
++			local output = sourceEnv and sourceEnv.player.output
++			if output and (output.ImpaleSourceWeight or 0) > 0 then
++				local weight = output.ImpaleSourceWeight
++				return output.ImpaleSourceDamage / weight, output.ImpaleSourcePhysical / weight, skill.activeEffect.grantedEffect.name
++			end
++			return
++		end
++	end
++end
++
+ -- Merge an instance of a buff, taking the highest value of each modifier
+ local function mergeBuff(src, destTable, destKey)
+ 	if not destTable[destKey] then
+@@ -3755,6 +3785,7 @@ function calcs.perform(env, skipEHP)
+ 	end
+ 
+ 	calcs.triggers(env, env.player)
++	env.impaleStoredDamage, env.impaleSourceHit, env.impaleSourceName = getImpaleStoredDamage(env)
+ 	calcs.offence(env, env.player, env.player.mainSkill)
+ 
+ 	if env.minion then
+diff --git a/src/Modules/CalcSections.lua b/src/Modules/CalcSections.lua
+index bb12ad78..9159de68 100644
+--- a/src/Modules/CalcSections.lua
++++ b/src/Modules/CalcSections.lua
+@@ -673,6 +673,18 @@ return {
+ 	{ label = "OH Crit Effect Mod", bgCol = colorCodes.OFFHANDBG, flag = "weapon2Attack", { format = "x {3:output:OffHand.CritEffect}", { breakdown = "OffHand.CritEffect" }, }, },
+ } }
+ } },
++{ 1, "ImpaleExtraction", 1, colorCodes.OFFENCE, {{ defaultCollapsed = false, label = "Impale Extraction", data = {
++	flag = "impaleExtract",
++	{ label = "Source Stored Dmg", { format = "{1:output:ImpaleSourceMagnitude}", { breakdown = "ImpaleSourceMagnitude" } } },
++	{ label = "Avg Impales/Hit", { format = "{2:output:ImpalesPerHit}",
++		{ breakdown = "ImpalesPerHit" },
++		{ modName = "SurpassingImpaleExtractionChance", modType = "BASE", cfg = "skill" },
++	} },
++	{ label = "Added Dmg / Hit", { format = "{1:output:ImpaleAddedDamage}", { breakdown = "ImpaleAddedDamage" } } },
++	{ label = "Avg Dmg Gain", flag = "showAverage", { format = "{1:output:ImpaleExtractAverageDamage}", { breakdown = "ImpaleExtractAverageDamage" } } },
++	{ label = "Hit DPS Gain", flag = "notAverage", { format = "{1:output:ImpaleExtractDPS}", { breakdown = "ImpaleExtractDPS" } } },
++} }
++} },
+ { 1, "Impale", 1, colorCodes.OFFENCE, {{ defaultCollapsed = false, label = "Impale", data = {
+     flag = "impale",
+ 	extra = "{0:output:ImpaleChance}%",
+diff --git a/src/Modules/Calcs.lua b/src/Modules/Calcs.lua
+index 6ced9724..c818076c 100644
+--- a/src/Modules/Calcs.lua
++++ b/src/Modules/Calcs.lua
+@@ -335,7 +335,9 @@ function calcs.calcFullDPS(build, mode, override, specEnv)
+ 			end
+ 			activeSkill = findActiveSkillInEnv(skillEnv, sourceSkill) or activeSkill
+ 			local uuid = cacheStore and cacheSkillUUID(activeSkill, skillEnv)
+-			local canCacheSkill = not crossSetSkill and not (activeSkill.triggeredBy or activeSkill.skillData.triggered or calcs.hasTriggerConfig(activeSkill))
++			-- The selected Impale source can change another skill's damage independently of its own mods.
++			local canCacheSkill = not fullEnv.configInput.impaleSource or fullEnv.configInput.impaleSource == ""
++			canCacheSkill = canCacheSkill and not crossSetSkill and not (activeSkill.triggeredBy or activeSkill.skillData.triggered or calcs.hasTriggerConfig(activeSkill))
+ 			local cachedPasses
+ 			if canCacheSkill and surfaceSame and activeSkill.baseSkillModList then
+ 				local ref = cacheStore.refs[uuid]
+@@ -493,11 +495,16 @@ function calcs.calcFullDPS(build, mode, override, specEnv)
+ end
+ 
+ -- Process active skill
+-function calcs.buildActiveSkill(env, mode, skill, targetUUID, limitedProcessingFlags)
++function calcs.buildActiveSkill(env, mode, skill, targetUUID, limitedProcessingFlags, impaleSourceOnly)
+ 	local socketGroup = skill.socketGroup
+ 	local skillOverride = socketGroup and getSocketGroupOverride(env.build, env.override, socketGroup) or env.override
++	if impaleSourceOnly and socketGroup then
++		-- A Full DPS attack can use a secondary set. Rebuild the source with buffs from all sets.
++		skillOverride.skipWeaponSetContexts = nil
++	end
+ 	local fullEnv, _, _, _ = calcs.initEnv(env.build, mode, skillOverride)
+ 	fullEnv.buildBreakdown = false
++	fullEnv.impaleSourceOnly = impaleSourceOnly or env.impaleSourceOnly
+ 
+ 	-- env.limitedSkills contains a map of uuids that should be limited in calculation
+ 	-- this is in order to prevent infinite recursion loops
+@@ -515,7 +522,7 @@ function calcs.buildActiveSkill(env, mode, skill, targetUUID, limitedProcessingF
+ 		if activeSkillUUID == targetUUID then
+ 			fullEnv.player.mainSkill = activeSkill
+ 			calcs.perform(fullEnv, true)
+-			return
++			return fullEnv
+ 		end
+ 	end
+ 	ConPrintf("[calcs.buildActiveSkill] Failed to process skill: " .. skill.activeEffect.grantedEffect.name)
+diff --git a/src/Modules/Common.lua b/src/Modules/Common.lua
+index 360a0a24..876c49ff 100644
+--- a/src/Modules/Common.lua
++++ b/src/Modules/Common.lua
+@@ -937,6 +937,32 @@ function cacheSkillUUID(skill, env)
+ 	return strName.."_"..strSlotName.."_"..tostring(slotIndx).."_"..tostring(groupIdx).."_WS"..tostring(weaponSet or 0)
+ end
+ 
++local function impaleGemId(gem)
++	return gem and (gem.gemId or gem.skillId or gem.nameSpec) or ""
++end
++
++function getImpaleSourceId(skill, env, selected)
++	local group = skill.socketGroup
++	local gemId = impaleGemId(skill.activeEffect.srcInstance)
++	local prefix = cacheSkillUUID(skill, env) .. "|" .. (skill.activeEffect.grantedEffect.id or "") .. "|"
++	local suffix = "|" .. gemId
++	local id = prefix .. (group and group.label or "") .. suffix
++	if not selected or selected == id or selected:sub(1, #prefix) ~= prefix or selected:sub(-#suffix) ~= suffix then
++		return id
++	end
++	-- Only the label changed. Keep the saved ID unless another copy could have swapped places.
++	for _, other in ipairs(env.build.skillsTab.socketGroupList) do
++		if other ~= group then
++			for _, gem in ipairs(other.gemList) do
++				if impaleGemId(gem) == gemId then
++					return id
++				end
++			end
++		end
++	end
++	return selected
++end
++
+ -- Global Cache related
+ ---@class CachedSkillData
+ ---@field Name string
+diff --git a/src/Modules/ConfigOptions.lua b/src/Modules/ConfigOptions.lua
+index 4fecbea3..8ac959bf 100644
+--- a/src/Modules/ConfigOptions.lua
++++ b/src/Modules/ConfigOptions.lua
+@@ -818,6 +818,9 @@ Huge sets the radius to 11.
+ 	{ var = "TotalCompanionLife", type = "countAllowZero", label = "Total Companion Life override:", ifMod = { "TakenFromCompanionBeforeYou", "TakenFromCompanionBeforeYouFromDeflected" }, tooltip = "Overrides the automatically calculated total Life of your damageable Companions\nthat can be taken before yours (e.g. Starkonja's Head, Loyalty)", apply = function(val, modList, enemyModList)
+ 		modList:NewMod("TotalCompanionLife", "OVERRIDE", val, "Config")
+ 	end },
++	{ section = "Impale", col = 1 },
++	{ var = "impaleSource", type = "list", label = "Impale Source:", list = {{ val = "", label = "None" }}, defaultIndex = 1, tooltip = "Select the skill that applies Impale." },
++	{ var = "impaleUptime", type = "countAllowZero", label = "Impale uptime %:", defaultState = 100, tooltip = "Set how often eligible hits find Impales (0-100%). PoB calculates additional extractions." },
+ 	-- Section: Combat options
+ 	{ section = "When In Combat", col = 1 },
+ 	{ var = "usePowerCharges", type = "check", label = "Do you use Power Charges?", apply = function(val, modList, enemyModList)
+diff --git a/src/Modules/ModParser.lua b/src/Modules/ModParser.lua
+index f6c73ce4..44d3b66d 100644
+--- a/src/Modules/ModParser.lua
++++ b/src/Modules/ModParser.lua
+@@ -581,10 +581,12 @@ local modNameList = {
+ 	["to impale enemies on hit"] = "ImpaleChance",
+ 	["to impale on spell hit"] = { "ImpaleChance", flags = ModFlag.Spell },
+ 	["impale effect"] = "ImpaleEffect",
++	["impale magnitude"] = "ImpaleEffect",
+ 	["effect of impales you inflict"] = "ImpaleEffect",
+ 	["effects of impale inflicted"] = "ImpaleEffect", -- typo / old wording change
+ 	["effect of impales inflicted"] = "ImpaleEffect",
+ 	["magnitude of impales inflicted"] = "ImpaleEffect",
++	["magnitude of impales you inflict"] = "ImpaleEffect",
+ 	-- Projectile modifiers
+ 	["projectile"] = "ProjectileCount",
+ 	["projectiles"] = "ProjectileCount",
+@@ -4182,6 +4184,10 @@ local specialModList = {
+ 	} end,
+ 	["(%d+)%% chance for blade vortex and blade blast to impale enemies on hit"] = function(num) return {  mod("ImpaleChance", "BASE", num, { type = "SkillName", skillNameList = { "Blade Vortex", "Blade Blast" }, includeTransfigured = true }) } end,
+ 	["critical hits with spells inflict impale"] = { mod("ImpaleChance", "BASE", 100, nil, ModFlag.Spell, { type = "Condition", var = "CriticalStrike" }) },
++	["%+?(%d+)%% surpassing chance to extract an additional impale"] = function(num) return { mod("SurpassingImpaleExtractionChance", "BASE", num) } end,
++	["critical hits impale"] = { mod("ImpaleChance", "BASE", 100, nil, 0, { type = "Condition", var = "CriticalStrike" }) },
++	["critical hits inflict impale"] = { mod("ImpaleChance", "BASE", 100, nil, 0, { type = "Condition", var = "CriticalStrike" }) },
++	["critical hits cannot extract impale"] = { flag("CannotExtractImpale", nil, 0, 0, { type = "Condition", var = "CriticalStrike" }) },
+ 	["(%d+)%% chance on hitting an enemy for all impales on that enemy to last for an additional hit"] = function(num) return {
+ 		mod("ImpaleAdditionalDurationChance", "BASE", num)
+ 	} end,

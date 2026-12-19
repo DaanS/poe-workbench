@@ -1,0 +1,13 @@
+# Campaign, the Ambush opener: first hit out of Stealth (e.g. after Shroud).
+# Usage: bash tools/pob_headless.sh builds/<Char>.xml @builds/scenarios/_progress.args @builds/scenarios/campaign-opener.args
+# Read only the [Ambushing] stat sets / opener skills from this run; PoB's Ambushing switch is global.
+
+enemyIsBoss=None
+
+# Opener: no shards or Impales built up yet, Weak Points not active yet.
+jaggedEdgeShards=0
+conditionExtractedImpalePast8Sec=false
+conditionInflictedDamagingAilmentPast8Sec=false
+
+conditionInStealth=true
+conditionAmbushing=true

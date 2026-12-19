@@ -1,0 +1,67 @@
+Rotation: Viper Strike x4 -> Viper's Bite, + Bloodstalker (30 s boss)
+Candidates: 325 support gems of tier 1-3 (no lineage gems)
+  Viper Strike: 2 sockets (from the last import), now: Magnified Area I, Brutality II; 145 candidates PoB applies to it
+  Viper's Bite: 2 sockets (from the last import), now: none; 143 candidates PoB applies to it
+
+Current supports: 131483 damage (poison 67556, of which Necrotic 52434)
+
+== Viper Strike: one support alone (other skills keep theirs); no supports: 107215
+  Rage I                       tier 1   +27.6%
+  Brutality II                 tier 2   +22.6%
+  Concentrated Area            tier 1   +21.9%
+  Brutality I                  tier 1   +18.6%
+  Chaos Attunement             tier 3   +14.2%
+  Close Combat I               tier 3    +8.4%
+  Deadly Poison I              tier 2    +7.4%
+  Fire Attunement              tier 1    +5.9%
+  Ambrosia II                  tier 3    +5.2%
+  Supercritical                tier 3    +4.8%
+  Lightning Attunement         tier 1    +4.4%
+  Cold Attunement              tier 1    +4.4%
+  Rapid Attacks I              tier 1    +4.2%
+  Ambrosia I                   tier 2    +4.0%
+  Swift Affliction II          tier 3    +2.5%
+  left out, give the skill a cooldown the rotation can't respect: Expanse, Hourglass
+
+== Viper's Bite: one support alone (other skills keep theirs); no supports: 131483
+  Rage I                       tier 1    +4.9%
+  Concentrated Area            tier 1    +1.3%
+  Brutality II                 tier 2    +1.1%
+  Ambrosia II                  tier 3    +1.0%
+  Fire Attunement              tier 1    +1.0%
+  Brutality I                  tier 1    +0.9%
+  Rapid Attacks I              tier 1    +0.8%
+  Chaos Attunement             tier 3    +0.8%
+  Ambrosia I                   tier 2    +0.8%
+  Lightning Attunement         tier 1    +0.7%
+  Cold Attunement              tier 1    +0.7%
+  Close Combat I               tier 3    +0.5%
+  Supercritical                tier 3    +0.2%
+  Elemental Focus              tier 3    +0.1%
+  Elemental Armament II        tier 2    +0.1%
+  left out, give the skill a cooldown the rotation can't respect: Expanse, Hourglass
+
+== Viper Strike: best 2-support combinations (of the top 8 singles; other skills keep theirs)
+  Rage I + Brutality II                                       167654   +27.5% vs current
+  Rage I + Concentrated Area                                  166532   +26.7% vs current
+  Brutality II + Concentrated Area                            162335   +23.5% vs current
+  Rage I + Brutality I                                        162162   +23.3% vs current
+  Concentrated Area + Brutality I                             156701   +19.2% vs current
+  Rage I + Chaos Attunement                                   156036   +18.7% vs current
+
+== Viper's Bite: best 2-support combinations (of the top 8 singles; other skills keep theirs)
+  Rage I + Concentrated Area                                  139719    +6.3% vs current
+  Rage I + Brutality II                                       139402    +6.0% vs current
+  Rage I + Ambrosia II                                        139273    +5.9% vs current
+  Rage I + Rapid Attacks I                                    139242    +5.9% vs current
+  Rage I + Fire Attunement                                    139223    +5.9% vs current
+  Rage I + Brutality I                                        139110    +5.8% vs current
+
+== Together
+   172022   +30.8%  Viper Strike: Brutality II + Concentrated Area | Viper's Bite: Rage I + Concentrated Area
+   171706   +30.6%  Viper Strike: Brutality II + Concentrated Area | Viper's Bite: Rage I + Brutality II
+   171577   +30.5%  Viper Strike: Brutality II + Concentrated Area | Viper's Bite: Rage I + Ambrosia II
+   169917   +29.2%  Viper Strike: Rage I + Brutality II | Viper's Bite: Rage I + Concentrated Area
+   169516   +28.9%  Viper Strike: Rage I + Brutality II | Viper's Bite: Rage I + Brutality II
+
+All numbers are the whole rotation's damage in 30 s. Supports PoB doesn't fully model count only as far as PoB and the simulator handle them; speed supports value lumpily (see README).

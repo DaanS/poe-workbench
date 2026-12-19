@@ -1,0 +1,127 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: local <local@localhost>
+Date: Sat, 19 Dec 2026 13:24:35 +0100
+Subject: [PATCH 1/9] PR #2809: Add support for Jagged Edge Shards
+
+Upstream PR https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/2809, head a7294f55f30e4e2ebf3d6307765bb514a7a39e7b, merged into local-integration as cef0d73f5f705c3506d5a11b3fdb96197e678b06 (diff against the first parent, so it includes the merge's conflict resolution).
+---
+ spec/System/TestJaggedEdge_spec.lua | 48 +++++++++++++++++++++++++++++
+ src/Data/Skills/act_int.lua         | 11 +++++++
+ src/Export/Skills/act_int.txt       | 11 +++++++
+ src/Modules/ConfigOptions.lua       |  4 +++
+ 4 files changed, 74 insertions(+)
+ create mode 100644 spec/System/TestJaggedEdge_spec.lua
+
+diff --git a/spec/System/TestJaggedEdge_spec.lua b/spec/System/TestJaggedEdge_spec.lua
+new file mode 100644
+index 00000000..a0dbb978
+--- /dev/null
++++ b/spec/System/TestJaggedEdge_spec.lua
+@@ -0,0 +1,48 @@
++describe("TestJaggedEdge", function()
++	before_each(function()
++		newBuild()
++	end)
++
++	local function setup(shards)
++		build.itemsTab:CreateDisplayItemFromRaw([[
++			New Item
++			Plated Mace
++		]])
++		build.itemsTab:AddDisplayItem()
++		runCallback("OnFrame")
++		build.skillsTab:PasteSocketGroup("Jagged Edge 20/0 1")
++		runCallback("OnFrame")
++		build.skillsTab:PasteSocketGroup("Boneshatter 20/0 1")
++		runCallback("OnFrame")
++		build.mainSocketGroup = #build.skillsTab.socketGroupList
++		build.configTab.input.jaggedEdgeShards = shards
++		build.configTab:BuildModList()
++		build.buildFlag = true
++		runCallback("OnFrame")
++		local mainSkill = build.calcsTab.mainEnv.player.mainSkill
++		assert.are.equals("Boneshatter", mainSkill.activeEffect.grantedEffect.name)
++		return mainSkill.skillModList:Sum("BASE", mainSkill.skillCfg, "PhysicalMin"), mainSkill.skillModList:Sum("BASE", mainSkill.skillCfg, "PhysicalMax")
++	end
++
++	-- Jagged Edge level 20 stats: maximum Shards, then minimum and maximum added Physical Damage per Shard
++	local levelStats = data.skills.JaggedEdgePlayer.statSets[1].levels[20]
++	local maxShards, minPerShard, maxPerShard = levelStats[1], levelStats[2], levelStats[3]
++
++	it("grants added Physical Damage with Melee Attacks per Shard", function()
++		local baseMin, baseMax = setup(0)
++
++		newBuild()
++		local min, max = setup(2)
++		assert.are.equals(baseMin + 2 * minPerShard, min)
++		assert.are.equals(baseMax + 2 * maxPerShard, max)
++	end)
++
++	it("limits the Shards to the skill's maximum", function()
++		local baseMin, baseMax = setup(0)
++
++		newBuild()
++		local min, max = setup(maxShards + 10)
++		assert.are.equals(baseMin + maxShards * minPerShard, min)
++		assert.are.equals(baseMax + maxShards * maxPerShard, max)
++	end)
++end)
+diff --git a/src/Data/Skills/act_int.lua b/src/Data/Skills/act_int.lua
+index 97871079..fd0627d4 100644
+--- a/src/Data/Skills/act_int.lua
++++ b/src/Data/Skills/act_int.lua
+@@ -28723,6 +28723,17 @@ skills["JaggedEdgePlayer"] = {
+ 			label = "Jagged Edge",
+ 			incrementalEffectiveness = 0.054999999701977,
+ 			statDescriptionScope = "jagged_edge",
++			statMap = {
++				["skill_buff_grants_jagged_edge_melee_attack_minimum_added_physical_damage"] = {
++					mod("PhysicalMin", "BASE", nil, ModFlag.Melee, 0, { type = "GlobalEffect", effectType = "Buff", effectName = "Jagged Edge" }, { type = "Multiplier", var = "JaggedEdgeShards", limitVar = "JaggedEdgeShardsLimit" }),
++				},
++				["skill_buff_grants_jagged_edge_melee_attack_maximum_added_physical_damage"] = {
++					mod("PhysicalMax", "BASE", nil, ModFlag.Melee, 0, { type = "GlobalEffect", effectType = "Buff", effectName = "Jagged Edge" }, { type = "Multiplier", var = "JaggedEdgeShards", limitVar = "JaggedEdgeShardsLimit" }),
++				},
++				["skill_buff_grants_maximum_jagged_edges_+"] = {
++					mod("Multiplier:JaggedEdgeShardsLimit", "BASE", nil, 0, 0, { type = "GlobalEffect", effectType = "Buff", effectName = "Jagged Edge" }),
++				},
++			},
+ 			baseFlags = {
+ 			},
+ 			constantStats = {
+diff --git a/src/Export/Skills/act_int.txt b/src/Export/Skills/act_int.txt
+index f6fb50e2..5ab6cabe 100644
+--- a/src/Export/Skills/act_int.txt
++++ b/src/Export/Skills/act_int.txt
+@@ -1862,6 +1862,17 @@ statMap = {
+ #skill JaggedEdgePlayer
+ #set JaggedEdgePlayer
+ #flags
++statMap = {
++	["skill_buff_grants_jagged_edge_melee_attack_minimum_added_physical_damage"] = {
++		mod("PhysicalMin", "BASE", nil, ModFlag.Melee, 0, { type = "GlobalEffect", effectType = "Buff", effectName = "Jagged Edge" }, { type = "Multiplier", var = "JaggedEdgeShards", limitVar = "JaggedEdgeShardsLimit" }),
++	},
++	["skill_buff_grants_jagged_edge_melee_attack_maximum_added_physical_damage"] = {
++		mod("PhysicalMax", "BASE", nil, ModFlag.Melee, 0, { type = "GlobalEffect", effectType = "Buff", effectName = "Jagged Edge" }, { type = "Multiplier", var = "JaggedEdgeShards", limitVar = "JaggedEdgeShardsLimit" }),
++	},
++	["skill_buff_grants_maximum_jagged_edges_+"] = {
++		mod("Multiplier:JaggedEdgeShardsLimit", "BASE", nil, 0, 0, { type = "GlobalEffect", effectType = "Buff", effectName = "Jagged Edge" }),
++	},
++},
+ #mods
+ #skillEnd
+ 
+diff --git a/src/Modules/ConfigOptions.lua b/src/Modules/ConfigOptions.lua
+index a81a2d31..73182623 100644
+--- a/src/Modules/ConfigOptions.lua
++++ b/src/Modules/ConfigOptions.lua
+@@ -473,6 +473,10 @@ local configSettings = {
+ 	{ var = "purpleFlameStacks", type = "count", label = "Purple Flames collected:", tooltip = "Number of Purple Flames of Chayula collected (max 10).", ifSkill = "Into the Breach", defaultState = 10, apply = function(val, modList, enemyModList)
+ 		modList:NewMod("Multiplier:PurpleFlamesCount", "BASE", m_min(val, 10), "Config")
+ 	end },
++	{ label = "Jagged Edge:", ifSkill = "Jagged Edge" },
++	{ var = "jaggedEdgeShards", type = "count", label = "# of Jagged Edge Shards:", ifSkill = "Jagged Edge", tooltip = "Each Shard grants added Physical Damage with Melee Attacks, up to the skill's maximum number of Shards.", apply = function(val, modList, enemyModList)
++		modList:NewMod("Multiplier:JaggedEdgeShards", "BASE", val, "Config")
++	end },
+ 	{ label = "Leylines:", ifSkill = "Leylines" },
+ 	{ var = "onLeyline", type = "check", label = "Are you on a Leyline?", ifSkill = "Leylines", apply = function(val, modList, enemyModList)
+ 		modList:NewMod("Condition:OnLeyline", "FLAG", true, "Config")
