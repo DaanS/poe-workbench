@@ -83,7 +83,9 @@ What is still class-specific and refuses other classes: the simulator's actions 
 Shades, Darkness, Impales, poisons; it does start on a build without Shroud), the shared rotations (`Rotation.cls`),
 the `sim_*.py` scripts and the recordings reader. A second class needs, once its build is known: its own actions and
 mechanics (a module next to `engine.py`, e.g. a `Sim` subclass), rules with sources, policies and rotations with
-their `cls`, a golden fixture, and a HUD profile if it gets recorded. `tests/multichar.py` checks the separation with a
+their `cls`, a golden fixture, and a HUD profile if it gets recorded.
+Skills the build doesn't have: the oracle raises `MissingSkill` (no hand-kept list of which rotation needs what);
+question scripts skip and list those rotations (`report.skipped`), searches stop up front (`rotations.check_skills`). `tests/multichar.py` checks the separation with a
 temporary Witch.
 
 ## 2. Inputs without typing

@@ -26,3 +26,18 @@ def footer(sim, extra_assumptions=()):
         print('  - %s: %s' % (k, RULES[k]['source']))
     for ln in extra_assumptions:
         print('  - ' + ln)
+
+
+def skipped(items):
+    """items: [(rotation label, missing skill)] -> one line each (rotations that need a skill the build lacks)."""
+    if items:
+        print('\nSkipped (a skill the build does not have):')
+        for label, skill in items:
+            print('  - %s: needs %s' % (label, skill))
+
+
+def first_run(items, idx=-1):
+    """The first finished run in a results list (items are tuples; the Sim at position idx), or exit if none."""
+    for it in items:
+        return it[idx]
+    raise SystemExit('no rotation could run: every one needs a skill the build does not have')

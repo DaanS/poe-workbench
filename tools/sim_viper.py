@@ -10,9 +10,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from sim.oracle import Oracle
 from sim import rotations as R
+from sim.oracle import MissingSkill
 from sim import character as C
 from sim.engine import Sim
-from sim.report import footer
+from sim.report import footer, skipped, first_run
 from sim.rules import RULES, assumed, override, value
 from sim.buildinfo import supports_from_build, jagged_edge_shard_cap
 
@@ -79,11 +80,15 @@ def main():
     try:
         print('Jagged Edge max shards %d; %d knives hit per throw; Viper Strike supports %s' % (
             cap, a.knives, supports.get('Viper Strike')))
-        rows = []
+        rows, missing = [], []
         for fight, kills in (('boss', None), ('packs', a.kill_interval)):
             for name, pol in ROTATIONS.items():
-                s = R.make_sim(o, build, kill_interval=kills, knives_hitting=a.knives,
-                               immobilise_after=None if kills else 10.0).run(pol, a.seconds)
+                try:
+                    s = R.make_sim(o, build, kill_interval=kills, knives_hitting=a.knives,
+                                   immobilise_after=None if kills else 10.0).run(pol, a.seconds)
+                except MissingSkill as e:
+                    missing.append(('%s / %s' % (fight, name), e.skill))
+                    continue
                 rows.append((fight, name, s))
         print('\n%-6s %-72s %7s %7s %7s | %6s %6s %6s %6s | %5s %6s %6s' % (
             'fight', 'rotation', 'dmg 5s', '10s', '%ds' % a.seconds, 'hits', 'impale', 'poison', 'area*',
@@ -106,7 +111,8 @@ def main():
                     print('\n== %s / %s' % (fight, name))
                     for (t, act, dmg, shades, note) in s.log[:24]:
                         print('  %6.2fs  %-26s %7.1f  shades=%d  %s' % (t, act, dmg, shades, note))
-        footer(rows[0][2])
+        skipped(missing)
+        footer(first_run(rows))
     finally:
         o.close()
 

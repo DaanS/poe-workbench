@@ -12,9 +12,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from sim.oracle import Oracle
 from sim import rotations as R
+from sim.oracle import MissingSkill
 from sim import character as C
 from sim.engine import Sim
-from sim.report import footer
+from sim.report import footer, skipped, first_run
 from sim.rules import override, value
 from sim.buildinfo import supports_from_build, jagged_edge_shard_cap
 from sim.policies import (stealth_skill, spectral, viper_empowered_first, viper_spectral20, bon_se, ek20_shadow_assault, bon_spam, bon_oneshot, mean_ambush, consumer)  # noqa: F401 (re-exported)
@@ -57,10 +58,14 @@ def main():
             a.seconds, a.knives, a.immobilise_after))
         print('%-72s %-5s %7s | %6s %6s %6s %5s | %5s %4s %4s %6s %5s' % (
             'rotation', 'BS', 'total', 'hits', 'impale', 'poison', 'expl', 'ambsh', 'Dk/a', 'Rage', 'extr', 'shades'))
-        runs = []
+        runs, missing = [], []
         for name, mk in rotations:
             for bs in (False, True):
-                sm = R.make_sim(o, build, knives_hitting=a.knives, immobilise_after=a.immobilise_after).run(mk(bs), a.seconds)
+                try:
+                    sm = R.make_sim(o, build, knives_hitting=a.knives, immobilise_after=a.immobilise_after).run(mk(bs), a.seconds)
+                except MissingSkill as e:
+                    missing.append((name + (' + Bloodstalker' if bs else ''), e.skill))
+                    continue
                 runs.append((name, bs, sm))
                 b = sm.damage_breakdown(a.seconds)
                 imp = b.get('Impale', 0) + b.get('Impale (spectral)', 0)
@@ -81,7 +86,8 @@ def main():
                                              'whole fight' if n >= len(sm.log) else 'first %d actions' % n))
                     for (t, act, dmg, shades, note) in sm.log[:n]:
                         print('  %6.2fs  %-28s %7.1f  shades=%d  %s' % (t, act, dmg, shades, note))
-        footer(runs[0][2])
+        skipped(missing)
+        footer(first_run(runs))
     finally:
         o.close()
 
