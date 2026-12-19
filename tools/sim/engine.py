@@ -9,7 +9,7 @@ All mechanic rules are in rules.py (with source and status).
 """
 import math, re
 from .rules import RULES, value
-from .oracle import Result
+from .core import SimCore
 
 JE_SHARD_DURATION = 8.0   # Jagged Edge stat skill_buff_grants_jagged_edge_base_buff_duration_ms = 8000
 WEAK_POINTS_WINDOW = 8.0  # Weak Points: "... in the past 8 seconds"
@@ -89,36 +89,9 @@ def _top_n_expected(dists, n, steps=96):
     return total
 
 
-def _blend_many(res):
-    """Weighted average of PoB results [(weight, result)] (numbers, also inside dicts); other values from the first."""
-    out = dict(res[0][1])
-    for k, v in res[0][1].items():
-        if isinstance(v, bool) or not isinstance(v, (int, float, dict)):
-            continue
-        vals = [(w, r.get(k)) for w, r in res]
-        if isinstance(v, dict):
-            if all(isinstance(x, dict) for _, x in vals):
-                out[k] = _blend_many(vals)
-        elif all(isinstance(x, (int, float)) and not isinstance(x, bool) for _, x in vals):
-            out[k] = sum(w * x for w, x in vals)
-    return out
+class Sim(SimCore):
+    """The Shadow's simulator (Assassin mechanics on top of SimCore)."""
 
-
-def _blend(a, b, q):
-    """(1-q)*a + q*b for numbers (also inside dicts); other values from a."""
-    out = {}
-    for k, v in a.items():
-        w = b.get(k)
-        if isinstance(v, (int, float)) and not isinstance(v, bool) and isinstance(w, (int, float)) and not isinstance(w, bool):
-            out[k] = (1 - q) * v + q * w
-        elif isinstance(v, dict) and isinstance(w, dict):
-            out[k] = _blend(v, w, q)
-        else:
-            out[k] = v
-    return out
-
-
-class Sim:
     def __init__(self, oracle, supports=None, shroud_cooldown=None, kill_interval=None,
                  knives_hitting=7, shard_cap=7, poison_limits=None, start_impales=(), immobilise_after=None, extra_lines=(),
                  dd_enemies_hit=3):
@@ -128,10 +101,8 @@ class Sim:
         poison_limits: {skill: max poisons from that skill on the target at once}.
         immobilise_after: boss fights: the target is Immobilised once, right after the first Ambush at or after this
         many seconds (None = never). dd_enemies_hit: packs: enemies Death's Dagger hits (area damage)."""
-        self.o = oracle
-        self.t = 0.0
-        self.log = []                 # (time, action, damage, shades, note)
-        self.events = []              # (time, damage, source) incl. poison ticks and impale damage
+        SimCore.__init__(self, oracle, extra_lines)
+        # log: (time, action, damage, shades, note); events: (time, damage, source) incl. poison ticks and impale damage
         self.area_damage = 0.0        # Spectral Impale area damage (to OTHER enemies; not counted single target)
         self.stealth = False
         self.shades = []              # expiry times
@@ -157,7 +128,6 @@ class Sim:
         for stored, spectral in start_impales:
             self.impales.append((stored, spectral))
         # Shroud cooldown uses (extra_lines go to PoB too: cooldown recovery lines from tested nodes)
-        self.extra_lines = list(extra_lines)
         self.skills = {sk['name'] for sk in self.o.info()['skills']}
         if 'Shroud' in self.skills:
             sh = self.o.query('Shroud', **self._static_cfg())
@@ -177,7 +147,6 @@ class Sim:
         self.trap_uses = None          # Shrapnel Trap throw uses (lazy init)
         self.trap_ready_at = None
         self.weapon_set = 1
-        self.extra_lines = list(extra_lines)    # tree/item lines to add (testing, node valuation)
         self._init_darkness()
         self._init_build_lines()
         self._init_rage()
@@ -241,8 +210,7 @@ class Sim:
                 self._gain_darkness(self.bl['darkness_regen_crit'] * dt * (1 - self.no_crit_recently()))
             self.t = t0
         self.rage_seconds += self.rage * (t1 - t0)     # for the average Rage over the fight
-        if hasattr(self, 'crit_log'):
-            self.crit_q_seconds += self.no_crit_recently() * (t1 - t0)
+        self.crit_q_seconds += self.no_crit_recently() * (t1 - t0)
         self._decay_rage(t0, t1)
         self.t = t1
         self._lethal_venom_expiries(self.t)
@@ -348,34 +316,6 @@ class Sim:
         self.extracted_at = []       # Torturer's Thrill
         self.darkness_spent = []     # Commandments of Silence: (time, Darkness)
         self.withers = []            # (expected stacks, expiry)
-        self.chance_triggers = {}    # chance-based effect -> expected number of triggers
-        self.crit_log = []           # (time, crit chance of a hit) for "Critical Hit Recently"
-        self.crit_q_seconds = 0.0    # for the average chance of "no crit recently" over the fight
-
-    def no_crit_recently(self):
-        """Chance you have NOT dealt a Critical Hit in the past 4 s, from every hit's crit chance."""
-        self.crit_log = [(t, p) for t, p in self.crit_log if t > self.t - value('recently_s')]
-        q = 1.0
-        for _, p in self.crit_log:
-            q *= 1 - p
-        return q
-
-    def _q(self, skill, stat_set=None, **cfg):
-        """PoB lookup with conditions that hold only part of the time as probabilities: "Critical Hit Recently"
-        (from the hits in the past 4 s) and "on Full Life" (rule full_life_pct). PoB's results for each combination
-        are blended by its probability."""
-        crit = 1 - self.no_crit_recently() if value('crit_recently_tracked') else 0.0
-        full = value('full_life_pct') / 100
-        combos = []
-        for c, pc in ((True, crit), (False, 1 - crit)):
-            for f, pf in ((True, full), (False, 1 - full)):
-                if pc * pf >= 0.005:
-                    combos.append((pc * pf, dict(conditionCritRecently=c, conditionFullLife=f)))
-        tot = sum(w for w, _ in combos)
-        res = [(w / tot, self.o.query(skill, stat_set, **{k: v for k, v in x.items() if v}, **cfg)) for w, x in combos]
-        if len(res) == 1:
-            return res[0][1]
-        return Result(_blend_many(res))
 
     def regular_poisons(self):
         return [p for p in self.poisons if p[3] == 'regular' and p[2] > self.t]
@@ -589,10 +529,6 @@ class Sim:
     def active_shades(self):
         return [e for e in self.shades if e > self.t]
 
-    def _static_cfg(self):
-        """Config for lookups of fixed skill data (cooldowns, uses): just the extra lines."""
-        return {'customMods': '\n'.join(self.extra_lines)} if self.extra_lines else {}
-
     def _cfg(self, ambushing=False, by_shade=False):
         extra = {}
         cm = self._custom_mods(by_shade) if hasattr(self, 'bl') else ''
@@ -623,10 +559,6 @@ class Sim:
         mult = r['statSetBaseMultipliers']
         return self._stored_per_impale('Ethereal Knives', 'Standard') * mult['Stealth'] / mult['Standard'] \
             / (1 + value('ek_standard_more_impale_magnitude_pct') / 100)
-
-    def _add_dmg(self, amount, source):
-        if amount:
-            self.events.append((self.t, amount, source))
 
     # --- the hit pipeline ----------------------------------------------------------------------
     def _hits(self, skill, stat_set=None, ambushing=False, factor=1.0, count=None, melee=None, impales_per_hit=1, more=1.0,
@@ -1059,19 +991,14 @@ class Sim:
         self._advance(r.use_time)
 
     # --- running a policy ----------------------------------------------------------------------
-    def run(self, policy, seconds):
-        while self.t < seconds:
-            policy(self)
-            self._kills()
-        self._advance(0)
-        return self
+    def _after_action(self):
+        self._kills()
 
-    def damage_by(self, t):
-        return sum(d for (tt, d, _) in self.events if tt < t)
-
-    def damage_breakdown(self, t=None):
-        out = {}
-        for tt, d, src in self.events:
-            if t is None or tt < t:
-                out[src] = out.get(src, 0) + d
+    def summary_lines(self):
+        """Darkness and Rage the numbers include, and the build lines about them (report.footer)."""
+        out = [self.darkness_summary(), self.rage_summary(),
+               'Eye for Trouble etc.: enemies are High Alert for %.0f s after you enter Stealth (PoB applies the damage)'
+               % RULES['high_alert_duration_s']['value']]
+        out += ['  read from build: ' + ln for ln in self.darkness_lines]
+        out += ['  NOT modelled: ' + ln for ln in self.darkness_ignored]
         return out

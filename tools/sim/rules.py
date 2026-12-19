@@ -1,6 +1,7 @@
 """Mechanic rules the simulator uses, each with its source and status.
 
-status: "data"      = from game data in vendor/pob (gem stats, Data/Misc.lua game constants)
+status: "data"      = from game data: vendor/pob (gem stats, Data/Misc.lua game constants) or poe2db.tw tooltips
+                      and keyword texts (cited by URL)
         "player"    = confirmed by the player
         "assumed"   = not confirmed yet; results depending on it say so
         "profile"   = set for this character in builds/profiles/<Name>.json (PLAYSTYLE rules only)
@@ -172,7 +173,8 @@ RULES = {
     'full_life_pct': dict(value=0, status='assumed',
         source='share of the fight you are on Full Life (Killer Instinct: 40% increased Attack Damage while on Full '
                'Life); PoB results with and without it are blended. 0 = PoB default (never). Player 2026-12-15: '
-               'Full Life / Low Life / Chaos Inoculation are "build for it" choices (regen/leech, ES gear), not free value'),
+               'Full Life / Low Life / Chaos Inoculation are "build for it" choices (regen/leech, ES gear), not free value. '
+               'Not used by simulators that track Life (rule life_conditions_from_tracked_life)'),
     'crit_recently_tracked': dict(value=True, status='assumed',
         source='"Critical Hit Recently" is a probability: every hit (incl. Shade hits) at its PoB crit chance; PoB results '
                'with and without the condition are blended by the chance of no crit in the past 4 s'),
@@ -196,11 +198,96 @@ RULES = {
     'shroud_charges_recharge_one_at_a_time': dict(value=True, status='assumed',
         source='cooldown uses come back one by one (each takes the full cooldown)'),
     'start_out_of_stealth': dict(value=True, status='assumed', source='fight starts with no Stealth and no Shades'),
+
+    # ---- Witch / Blood Mage (tools/sim/witch.py). Gem numbers (Corrupted Blood %, reservoir capacity and storage %,
+    # Life per remnant, remnant interval) are read from PoB's gem data per level, not kept here.
+    # Corrupted Blood (1.0 keyword, https://poe2db.tw/us/Corrupted_Blood)
+    'cb_doubles_life_loss': dict(value=True, status='data',
+        source='poe2db Corrupted Blood: Life Loss from taking damage removes an equal amount of Corrupted Blood, '
+               'doubling the Life lost; Life Loss beyond what can be removed is not doubled (one pool per target)'),
+    'cb_cap_pct_of_life': dict(value=50, status='data',
+        source='poe2db Corrupted Blood: a target can only have Corrupted Blood up to half its maximum Life'),
+    'cb_inflicting_hits_dont_remove': dict(value=True, status='data',
+        source='poe2db Corrupted Blood: Hits that inflict Corrupted Blood cannot also remove it with their own damage '
+               '(games.gg: another Exsanguinate hit does not cash it in)'),
+    'cb_removed_by_dot': dict(value=True, status='assumed',
+        source='damage over time (Blood Expulsion) removes Corrupted Blood like hits: the keyword says "Life Loss from '
+               'taking damage"; Blood Fever "stops damage over time from removing it", so normally it does'),
+    'cb_duration_s': dict(value=0, status='assumed',
+        source='Corrupted Blood stays until removed (0 = no expiry): neither the keyword nor the Exsanguinate tooltip '
+               'gives a duration. PoB\'s hidden "Damage over Time" stat set has a 1 s base duration, possibly left '
+               'over from when it was a DoT; --rule cb_duration_s=1 for that reading (each inflict refreshes it)'),
+    'cb_extra_loss_leeches': dict(value=False, status='assumed',
+        source='the extra Life Loss from Corrupted Blood is not damage dealt by you: no leech, no remnant'),
+    'exsanguinate_tendrils_per_target': dict(value=1, status='assumed',
+        source='Exsanguinate "Fires tendrils at up to 3 Targets" (gem): on a single target one tendril hits, and its '
+               '2 chains need other enemies (chains never return to the same target)'),
+    # Life (only as much as Blood Reservoir needs; mana stays unmodelled)
+    'no_damage_taken': dict(value=True, status='player',
+        source='player 2026-12-15: conditions on your own Life count as 0 by default; Life only changes by your costs, '
+               'leech, regeneration and remnants (enemy damage would fill Blood Reservoir further)'),
+    'leech_only_missing_life': dict(value=True, status='data',
+        source='leech recovers Life only up to maximum Life (PoB); without Sanguine Tides leech effects end when Life is '
+               'full (Sanguine Tides: "Life Leech effects are not removed when Unreserved Life is Filled")'),
+    'recovery_shared_by_rate': dict(value=True, status='assumed',
+        source='when leech and regeneration together would overfill Life, the missing Life is split between them by '
+               'their rates (only the leech part fills Blood Reservoir)'),
+    'remnant_overflow_stays': dict(value=True, status='assumed',
+        source='Life above maximum from Life Remnants ("can Overflow maximum Life") stays until spent on costs'),
+    'life_remnant_pickup_pct': dict(value=50, status='assumed',
+        source='share of Life Remnants you pick up (they spawn at the target, every 3 s at most on hit); expected '
+               'value. A playstyle estimate: set it per character'),
+    'life_conditions_from_tracked_life': dict(value=True, status='player',
+        source='player 2026-12-19: where a simulation tracks Life (Witch), "on Full Life" / "on Low Life" come from the '
+               'tracked Life at each use (Low Life: PoB\'s LowLifePercentage); elsewhere rule full_life_pct'),
+    # Remnant lines from the tree / items (read by witch.py; PoB ignores them for Life Remnants)
+    'remnant_lines_apply_to_life_remnants': dict(value=True, status='assumed',
+        source='"Remnants you create have N% increased effect", "N% chance to create an additional Remnant" and "N% chance '
+               'for Remnants you create to grant their effects twice" also apply to Life Remnants (more Life per remnant, '
+               'more remnants); expected value'),
+    'remnant_regen_recently_window': dict(value=True, status='assumed',
+        source='"Regenerate N% of maximum Life per second if you have collected a Remnant Recently": the chance that at '
+               'least one remnant was picked up in the past 4 s (each at the pickup rate), times N%'),
+    # Cast speed per different spell (PoB parses only the "increased Cast Speed" part, so ignores the line)
+    'different_spells_before_this_cast': dict(value=True, status='assumed',
+        source='"N% increased Cast Speed for each different Spell you\'ve Cast in the last eight seconds" counts the '
+               'different spells cast in the 8 s before this cast (not the one being cast)'),
+    # Pin (PoB: buildup per hit; https://poe2db.tw/us/Keywords "Pinned")
+    'pin_boss_poise_more_pct': dict(value=500, status='data',
+        source='PoB ConfigOptions: unique monsters have 500% more Poise threshold (MonsterUnique2); PoB\'s "Standard '
+               'Boss" adds 213% more for map bosses, not counted for campaign bosses (assumed)'),
+    'pin_duration_s': dict(value=3.0, status='data',
+        source='PoB Misc.lua PinDuration=3; poe2db: "Pinned lasts for 3 seconds by default" (Pin duration lines not '
+               'modelled)'),
+    'pin_buildup_resets': dict(value=True, status='assumed',
+        source='when the buildup passes the threshold the target is Pinned and the buildup starts again from 0; no buildup '
+               'while Pinned; buildup does not decay; no immunity after a Pin'),
+    'unpaid_costs_still_cast': dict(value=True, status='player',
+        source='results assume costs are paid (player 2026-12-18, mana); a use whose Life cost exceeds your Life is '
+               'still cast but counted as unpaid, so the table shows when a rotation is not sustainable'),
+    # Blood Reservoir (https://poe2db.tw/us/Blood_Reservoir)
+    'blood_expulsion_duration_s': dict(value=4.0, status='data',
+        source='poe2db Blood Reservoir: Blood Expulsion duration is 4 seconds'),
+    'blood_expulsion_more_duration_full_pct': dict(value=100, status='data',
+        source='poe2db Blood Reservoir: stored blood grants up to 100% more Duration'),
+    'blood_expulsion_duration_by_fill': dict(value=True, status='assumed',
+        source='the more Duration grows in proportion to how full the reservoir is (half full: 50% more)'),
+    'blood_expulsion_unmitigated': dict(value=True, status='assumed',
+        source='Blood Expulsion "deals unscalable Physical damage per second equal to the stored blood" (poe2db): '
+               'the enemy takes exactly that (no armour or resistance), and it removes Corrupted Blood'),
+    'blood_expulsion_hits_boss': dict(value=True, status='assumed',
+        source='Blood Expulsion has a 3 m radius around you: you stand within 3 m of the boss while it lasts'),
+    'blood_reservoir_use_time_s': dict(value=0.0, status='assumed',
+        source='using Blood Reservoir takes no time (castTime 0 in its gem data)'),
+    'blood_reservoir_stores_while_expelling': dict(value=True, status='assumed',
+        source='the reservoir starts filling again right after it is used, also while the expulsion lasts; one '
+               'expulsion at a time'),
 }
 
 
 # rules that describe how a character is played: per character (builds/profiles/<Name>.json "rules")
-PLAYSTYLE = {'remnant_pickup_pct', 'boss_immobilised_once', 'prey_dies_at_next_kill', 'full_life_pct'}
+PLAYSTYLE = {'remnant_pickup_pct', 'boss_immobilised_once', 'prey_dies_at_next_kill', 'full_life_pct',
+             'life_remnant_pickup_pct'}
 DEFAULTS = {k: dict(r) for k, r in RULES.items()}
 READ = set()          # rules the simulator has read in this process (the footer lists only those)
 

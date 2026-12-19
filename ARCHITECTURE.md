@@ -25,10 +25,25 @@ DPS/duration, stored damage per Impale for an Impale source, gem level, stat-set
 `tree` swaps the passive tree in place (same class / ascendancy / attribute choices; new "+5 to any Attribute"
 nodes become Dexterity); a lookup runs PoB's initEnv + perform for the queried skill only (no GUI rebuild, no Full
 DPS / all-skills cost pass / effective health; checked identical on every lookup of the boss rotations).
+Also per query: Life costs, leech per hit and its duration, Life regeneration, the queried stat set's gem stats at
+its level (`levelStats`: Corrupted Blood %, Blood Reservoir capacity, Life per remnant...), the enemy level and PoB's
+base Life of a normal monster of that level.
 Derived: damage per use = TotalDPS / Speed; time per use = 1 / CastRate. Cache: `builds/cache/oracle-<hash>.json`,
-keyed by build file + oracle script + `vendor/pob` commit + base args + query. PoB stays the single source of truth for scaling.
+keyed by build file + oracle script + `vendor/pob` content (tree) + base args + query. PoB stays the single source of truth for scaling.
 
-**Simulator** (`tools/sim/engine.py`). Owns everything PoB can't express as one hit:
+**Simulator** (`tools/sim/`). `core.SimCore` is the shared part: the clock, the event log, PoB lookups with
+part-time conditions blended (Critical Hit Recently, Full Life), the run loop and damage totals. Each class adds its
+mechanics in a subclass; `rotations.make_sim` picks it by the build's class.
+
+**Witch / Blood Mage** (`tools/sim/witch.py`, 2026-12-19): Exsanguinate (PoB's hit; one tendril on a single target),
+Corrupted Blood on the target as a pool (a hit adds its gem's % of the damage, capped at half the target's Life; other
+damage removes as much and the target loses it again; hits that inflict it don't remove it), Life as far as Blood
+Reservoir needs it (costs incl. Sanguimancy's, PoB's leech per hit over its duration into missing Life, regeneration,
+Life Remnants every 3 s on hit at a pickup rate, overflow; no damage taken), Blood Reservoir (stores leech-recovered
+and remnant Life up to the gem's maximum) and Blood Expulsion (damage per second = stored blood for 4-8 s, removes
+Corrupted Blood), and a generic `cast(skill)` for any other skill. Mana stays unmodelled.
+
+**Shadow** (`tools/sim/engine.py`, `Sim`). Owns everything PoB can't express as one hit:
 - timing, Shroud uses (Second Wind) and resets on kill (only when empty and not in Stealth), Shrapnel Trap uses,
   weapon-set swaps;
 - Stealth and Ambush (only the hit that breaks Stealth), Darkness (gained on entering Stealth, consumed by an Ambush for
@@ -79,12 +94,11 @@ choice for "+5 to any Attribute" nodes, playstyle rules, PoB folder), progress a
 results, variants, recordings. Tools take the character name and resolve it (`character.resolve`: the only known
 character, else refuse); variant and temporary builds carry the character explicitly to the oracle (`R.oracle(build,
 character)`), never derived from a file name. Class from the build (`<Build className>`), not hard-coded.
-What is still class-specific and refuses other classes: the simulator's actions and mechanics (`Sim`: Shroud,
-Shades, Darkness, Impales, poisons; it does start on a build without Shroud), the shared rotations (`Rotation.cls`),
-the `sim_*.py` scripts and the recordings reader. A second class needs, once its build is known: its own actions and
-mechanics (a module next to `engine.py`, e.g. a `Sim` subclass), rules with sources, policies and rotations with
-their `cls`, a golden fixture, and a HUD profile if it gets recorded. `tests/multichar.py` checks the separation with a
-temporary Witch.
+Class-specific: the simulator subclasses (Shadow `engine.Sim`, Witch `witch.WitchSim`), the shared rotations
+(`Rotation.cls`), the `sim_*.py` scripts and the recordings reader (Shadow's HUD). A class gets: its mechanics as a
+`SimCore` subclass, rules with sources, policies and rotations with their `cls`, a golden fixture, and a HUD profile if
+it gets recorded. The Witch has all but the HUD, on a planning build (`tests/fixtures/BloodMage-lvl40.xml`) until the
+character is imported. `tests/multichar.py` checks the separation with a temporary Witch.
 
 ## 2. Inputs without typing
 
@@ -121,10 +135,19 @@ Done:
   Shrapnel Trap (swap weapon), Grim Bargain's regeneration, the tree lines in MECHANICS.md.
 - Questions: rotation scripts (`sim_shades`, `sim_viper`, `sim_impale_gens`, `sim_boss`, `sim_necrotic`,
   `sim_trash_clip`), support search (2026-12-16), passive tree add-N / respec search with `--keep` (2026-12-15..19).
-- Deliberately not modelled: mana (player, 2026-12-18). Estimates to measure: `IN_GAME_TESTS.md`.
+- Witch / Blood Mage (2026-12-19, planning build, no character yet): shared `SimCore`, `WitchSim` (Exsanguinate,
+  Corrupted Blood, Life for Blood Reservoir, Life Remnants, Blood Reservoir / Expulsion, any skill as payoff),
+  `sim_bloodmage.py`, rotations `bm_exsang` / `bm_payoff` / `bm_reservoir`, golden fixture. Same day: Full / Low
+  Life from the tracked Life, Pin buildup (PoB's per hit, boss threshold) with Pinned lookups, remnant and "cast speed
+  per different spell" tree lines; local PoB patch: "Spells that cost Life" counts percentage costs (Exsanguinate).
+- PoB per checkout (2026-12-19): each checkout / worktree builds its own `vendor/pob` from `patches/pob/`
+  (`pob_sync.sh`, automatic) and records patches with `pob_patch.sh`, so background jobs in worktrees can patch PoB.
+- Deliberately not modelled: mana (player, 2026-12-18); Life only as far as Blood Reservoir needs it (player,
+  2026-12-19). Estimates to measure: `IN_GAME_TESTS.md`.
 
 Decisions that constrain the tree optimiser:
-- Conditional lines on your own life (Full / Low Life) and keystones count as 0 by default (player, 2026-12-15).
+- Conditional lines on your own life (Full / Low Life) and keystones count as 0 by default (player, 2026-12-15),
+  except in a simulator that tracks Life (Witch): there the tracked Life decides (player, 2026-12-19).
 - Low-odds chance effects: expected value, reported separately (player, 2026-12-15).
 - Traps' Stealth-triggered notables and trap cooldown / limit: not now (player, 2026-12-15).
 - Speed / cooldown nodes value lumpily (threshold effects in deterministic rotations); averaging over jittered runs
@@ -134,6 +157,13 @@ Decisions that constrain the tree optimiser:
   `tools/scan_unmodelled.py` lists lines neither PoB nor the simulator models.
 
 Next (none requested yet; ask the player before starting):
+- Witch / Blood Mage: import the character once it is further along (BloodyKith?) and set its profile; packs
+  (tendrils on 3 targets, 2 chains with 20% more per chain, kills, the Corrupted Blood cap at a monster's Life);
+  channelled payoff skills (Bonestorm: channel time, projectiles, Power Charges) beyond PoB's per-cast value;
+  Dominate and the curse notables; enemy damage as a Blood Reservoir source (a "build for it" option); tree and
+  support searches for the Witch (line screening is the Shadow's).
+
+Shadow:
 1. Bleeding: the Obsidian Dagger's "Ambushing Hits with this weapon inflict Bleeding" is computed by PoB but not
    simulated (no bleed damage, no damaging-ailment condition for Weak Points).
 2. Duplicity (in the build since 2026-12-16) isn't modelled.

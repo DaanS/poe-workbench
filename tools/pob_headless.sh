@@ -14,6 +14,11 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(dirname "$here")"
+# this checkout's own vendor/pob, in step with patches/pob (built / rebuilt when needed; see tools/pob_sync.sh)
+if [ -z "${POB_DIR:-}" ] && [ -z "${POB_SYNCED:-}" ]; then
+  bash "$here/pob_sync.sh"
+  export POB_SYNCED=1
+fi
 POB_DIR="${POB_DIR:-$root/vendor/pob}"
 LUAJIT="${LUAJIT:-$root/vendor/luajit/src/luajit}"
 if [ "${1:-}" = "--import" ]; then

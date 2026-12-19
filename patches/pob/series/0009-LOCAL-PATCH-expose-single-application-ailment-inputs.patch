@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: local <local@localhost>
 Date: Sat, 19 Dec 2026 13:24:36 +0100
-Subject: [PATCH 9/9] LOCAL PATCH: expose single-application ailment inputs per
+Subject: [PATCH] LOCAL PATCH: expose single-application ailment inputs per
  hand
 
 From local-integration commit 515286674f9bae77302de6e9435651ca4cd46c00.

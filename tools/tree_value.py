@@ -224,7 +224,7 @@ def main():
     adj = graph(nodes)
     paths = bfs_paths(nodes, adj, [n for n in allocated if n in nodes and not nodes[n]['asc']], a.depth)
     lines_of = {n: node_lines(view(nodes[n], cls)[1], attribute) for n in set(paths) | {x for p in paths.values() for x in p}}
-    rots = list(ROTATIONS) if a.rotation == 'all' else [a.rotation]
+    rots = [r for r in ROTATIONS if ROTATIONS[r].cls == cls] if a.rotation == 'all' else [a.rotation]
     for r in rots:
         C.require_class(character, ROTATIONS[r].cls, 'rotation %r' % r)
     build = R.build_for(rots, build)
@@ -245,7 +245,7 @@ def main():
     for r in rots:
         base = cache[jk((r, ()))]
         bt = base['total']
-        print('\n== %s ==\nreference: current tree, %.0f damage in %ds' % (ROTATIONS[r][0], bt, SECONDS))
+        print('\n== %s ==\nreference: current tree, %.0f damage in %ds' % (ROTATIONS[r][0], bt, ROTATIONS[r].seconds))
         rows = []
         for n in targets:
             v = cache[jk((r, lines_of[n]))]

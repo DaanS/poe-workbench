@@ -13,11 +13,13 @@ pob="$root/vendor/pob"
 out="$root/patches/pob"
 tmp="${CLAUDE_JOB_DIR:+$CLAUDE_JOB_DIR/tmp}"; tmp="$(mktemp -d "${tmp:-/tmp}/pobexport.XXXXXX")"
 G() { git -C "$pob" -c color.ui=never "$@"; }
-GW() { git -C "$tmp/wt" -c color.ui=never -c user.name=local -c user.email=local@localhost "$@"; }
+GW() { git -C "$tmp/wt" -c color.ui=never -c core.abbrev=8 -c user.name=local -c user.email=local@localhost "$@"; }
 EXCL=(-- . ':(exclude)src/Data/ModCache.lua')
 
 tip=$(G rev-parse local-integration)
-base=$(G merge-base local-integration origin/dev)
+# upstream history present (the main checkout): where local-integration left origin/dev; a snapshot clone
+# (tools/pob_sync.sh): patches/pob/BASE
+base=$(G merge-base local-integration origin/dev 2>/dev/null || cat "$out/BASE")
 G worktree add -q --detach "$tmp/wt" "$base"
 trap 'git -C "$pob" worktree remove --force "$tmp/wt" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
 
@@ -31,7 +33,7 @@ for c in $(G rev-list --reverse --first-parent "$base..$tip"); do
     G diff --no-color --binary "$c^1" "$c" "${EXCL[@]}" > "$tmp/d"
     if [ -s "$tmp/d" ]; then
       GW apply --index "$tmp/d"
-      GW commit -q -m "PR #$pr: $(G log -1 --format=%s "$head")" \
+      GW commit -q --date="$(G log -1 --format=%aD "$c")" -m "PR #$pr: $(G log -1 --format=%s "$head")" \
         -m "Upstream PR https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/$pr, head $head, merged into local-integration as $c (diff against the first parent, so it includes the merge's conflict resolution)."
     fi
   elif [[ "$subj" == "LOCAL: regenerate ModCache"* ]]; then
@@ -40,7 +42,9 @@ for c in $(G rev-list --reverse --first-parent "$base..$tip"); do
     G diff --no-color --binary "$c^" "$c" "${EXCL[@]}" > "$tmp/d"
     [ -s "$tmp/d" ] || continue
     GW apply --index "$tmp/d"
-    GW commit -q -m "$subj" -m "From local-integration commit $c."
+    # the commit's own message and date, so exporting again (from any checkout's rebuilt vendor/pob) gives the same patch
+    G log -1 --format=%B "$c" > "$tmp/msg"
+    GW commit -q --date="$(G log -1 --format=%aD "$c")" -F "$tmp/msg"
   fi
 done
 
@@ -50,7 +54,7 @@ if ! git -C "$tmp/wt" diff --quiet "$tip" "${EXCL[@]}"; then
 fi
 
 rm -rf "$out/series"; mkdir -p "$out/series"
-GW format-patch -q --zero-commit --no-signature -o "$out/series" "$base..HEAD"
+GW format-patch -q -N --zero-commit --no-signature -o "$out/series" "$base..HEAD"   # -N: no "n/m", stable
 echo "$base" > "$out/BASE"
 echo "$tip" > "$out/EXPORTED_FROM"
 echo "exported $(ls "$out/series" | wc -l) patches on BASE ${base:0:8} (local-integration ${tip:0:8}) to patches/pob/series/"

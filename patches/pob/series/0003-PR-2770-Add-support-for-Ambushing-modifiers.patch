@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: local <local@localhost>
 Date: Sat, 19 Dec 2026 13:24:35 +0100
-Subject: [PATCH 3/9] PR #2770: Add support for Ambushing modifiers
+Subject: [PATCH] PR #2770: Add support for Ambushing modifiers
 
 Upstream PR https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/2770, head 05b33a4d1de829bf95621ec822aa8173b5b4dcb6, merged into local-integration as bc6ff372a395198316b57e9832324b4366861e0a (diff against the first parent, so it includes the merge's conflict resolution).
 ---

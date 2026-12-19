@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: local <local@localhost>
 Date: Sat, 19 Dec 2026 13:24:35 +0100
-Subject: [PATCH 2/9] PR #2779: Add support for plague bearer trigger
+Subject: [PATCH] PR #2779: Add support for plague bearer trigger
 
 Upstream PR https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/2779, head cf8147015e291d88cab19cffd835da0473ad30f5, merged into local-integration as 9be58e32c1cf270125a8b4583c20160c6b4b0747 (diff against the first parent, so it includes the merge's conflict resolution).
 ---

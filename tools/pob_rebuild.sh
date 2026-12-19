@@ -6,7 +6,7 @@
 # The old branch is kept as local-integration-before-<timestamp>. If a patch doesn't apply (upstream changed the same
 # lines, or merged that PR), the script stops inside `git am`: resolve and `git -C vendor/pob am --continue`, or
 # `git -C vendor/pob am --skip` for a PR upstream has merged; then rerun with --finish to regenerate ModCache.
-# Fresh clone: git clone https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2.git vendor/pob, then run this.
+# Fresh checkout or worktree: tools/pob_sync.sh clones BASE and runs this (and reruns it when patches/pob changes).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 pob="$root/vendor/pob"

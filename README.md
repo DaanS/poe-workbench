@@ -1,6 +1,7 @@
 # PoE2 build workbench
 
-Characters: ShadyKith (Shadow / Assassin); see "Characters" below. New here (agent or human)? Start with `CLAUDE.md`. See `ARCHITECTURE.md`
+Characters: ShadyKith (Shadow / Assassin); a Blood Mage Witch built around Exsanguinate is being planned (its simulator
+runs on a planning build until the character is imported); see "Characters" below. New here (agent or human)? Start with `CLAUDE.md`. See `ARCHITECTURE.md`
 for how it fits together and `MECHANICS.md` for what the model does and doesn't cover.
 
 ## Refresh the character (before any analysis)
@@ -34,9 +35,11 @@ Profile fields (`tools/sim/character.py`): `league_start` (game log read from he
 Attribute" nodes valued as this; null = the class's highest starting attribute), `rules` (playstyle rules from
 `rules.PLAYSTYLE`, e.g. `{"remnant_pickup_pct": 60}`; game rules can't be set per character), `pob_folder` (Windows
 PoB folder for result builds).
-Class-specific parts refuse other classes with a clear message: the shared rotations and every `sim_*.py` (Shadow),
-`clip_hud.py` (the Shadow's HUD). PoB-level tools (`pob_headless.sh`, `scan_unmodelled.py`, the oracle) and the tree
-data work for any class; the tree search needs a rotation for the class first.
+Class-specific parts refuse other classes with a clear message: each shared rotation (its `cls`), the `sim_*.py`
+scripts (Shadow; `sim_bloodmage.py`: Witch), `clip_hud.py` (the Shadow's HUD). `make_sim` picks the simulator by the
+build's class (Shadow: `engine.Sim`, Witch: `witch.WitchSim`). PoB-level tools (`pob_headless.sh`,
+`scan_unmodelled.py`, the oracle) and the tree data work for any class. The tree and support searches have only been
+used with Shadow rotations; their line screening (`Sim.reads_line`) is the Shadow's.
 
 ## Rotation questions (simulator)
 | Script | Question |
@@ -46,6 +49,7 @@ data work for any class; the tree search needs a rotation for the class first.
 | `python3 -I tools/sim_impale_gens.py` | Impale generators on a boss: per-use numbers, then 30 s fights with Viper Strike / Blade of Night as extractor, incl. the "Stealth for 20 Spectral Impales" loop |
 | `python3 -I tools/sim_boss.py` | 30 s boss: the best Viper Strike rotations vs Blade of Night / Shadow Extraction loops and two guide rotations (knives -> Shadow Assault Ambush + Shadow Assault spam; Blade of Night Ambush + spam), each with and without Bloodstalker as a second Stealth skill |
 | `python3 -I tools/sim_necrotic.py [--gem-level N]` | 30 s boss: Necrotic Poison: Viper Strike xN -> Viper's Bite / Cobra Lash loops vs the best Viper and Shadow Assault rotations, plus what-ifs with Necrosectomy, Instilled Venom and Lethal Venom. Adds Viper's Bite and Cobra Lash to a variant build (`builds/variants/<Char>-necrotic.xml`, regenerated every run) |
+| `python3 -I tools/sim_bloodmage.py [Name] [--build XML --enemy-level N] [--payoff SKILL] [--enemy-life N\|normal] [--normal] [--fill PCT]` | Witch / Blood Mage, 60 s boss: Exsanguinate only, the payoff skill only, Exsanguinate until its Corrupted Blood covers a payoff hit then the payoff, and that + Blood Reservoir (when full or before the fight ends / at a lower fill / only when full). Columns: hit damage, Corrupted Blood extra damage, Blood Expulsion, Life spent / leeched / from remnants, unpaid uses, lowest Life, share of the fight on Full Life, seconds the target was Pinned (`--normal`: a normal monster's Pin threshold). Without a Witch character: `--build tests/fixtures/BloodMage-lvl40.xml --enemy-level 40` |
 | `python3 -I tools/sim_trash_clip.py <scenario.json> [--kills N] [--grim-level N] [--list]` | Trash as actually played, from a recording: replays the recorded Ambushes (times, Shroud or Bloodstalker), calibrated per Ambush to the HUD's Darkness, then compares Blade of Night without Impale, Grim Bargain and Oath of the Brotherhood by the damage of each Ambush to its target. Default scenario: `builds/scenarios/trash-clip-20261218.json` |
 
 Recordings (1920x1080, needs `ffmpeg`; H.264 or AV1):
@@ -65,8 +69,9 @@ give about 9 Darkness per Ambush, Conceal about 5.
 
 Common options: `[Name]` (the character; see "Characters"), `--seconds N`, `--rule name=value` (override any rule in
 `tools/sim/rules.py` for one run). Script-specific: `--log TEXT` (event log of matching rotations; `sim_boss.py --log-actions 0` = whole fight), `--kill-interval S`, `--knives N`, `--swap S`, `--immobilise-after S`.
-Every run ends with what it read from the build for Darkness (and any Darkness line it doesn't model), then the
-assumed (unconfirmed) rules its numbers depend on. `--rule ambush_consumes_all_darkness=false` shows results without Darkness, `--rule rage_max=0` without Rage,
+Every run ends with what the class's mechanics read from the build (Shadow: Darkness, and any Darkness line it doesn't
+model; Witch: Life, Corrupted Blood and Blood Reservoir totals), then the assumed (unconfirmed) rules its numbers
+depend on. `--rule ambush_consumes_all_darkness=false` shows results without Darkness, `--rule rage_max=0` without Rage,
 `--rule high_alert_on_entering_stealth=false` without Eye for Trouble.
 
 Estimates that should be measured in-game some time: `IN_GAME_TESTS.md`.
@@ -90,7 +95,10 @@ charges per use) count as if always paid: check those yourself. About 5 minutes.
 | `python3 -I tools/tree_search.py --rotation sa,bon --respec N` | The best N-point tree from scratch (ascendancy kept), and what it refunds |
 | `python3 -I tools/tree_value.py [--rotation sa\|viper] [--depth 8]` | Value of every notable within reach of the current tree (alone and with its path), per point |
 
-Rotations (`tools/sim/rotations.py` ROTATIONS, shared by every search and `tests/golden.py`): `necro` = 30 s boss, Viper Strike x4 -> Viper's Bite, + Bloodstalker (needs
+Rotations (`tools/sim/rotations.py` ROTATIONS, shared by every search and `tests/golden.py`; each has a class and a
+fight length). Witch (60 s boss, the payoff skill = the build's first damaging skill that doesn't inflict Corrupted
+Blood): `bm_exsang` = Exsanguinate only; `bm_payoff` = Exsanguinate until Corrupted Blood covers a payoff hit, then
+the payoff; `bm_reservoir` = `bm_payoff` + Blood Reservoir when full or before the fight ends. Shadow: `necro` = 30 s boss, Viper Strike x4 -> Viper's Bite, + Bloodstalker (needs
 Viper's Bite: the tools then run on `builds/variants/<Char>-necrotic.xml`, written automatically from the build with
 the same tree). `sa` = 30 s boss, knives to 20 -> Shadow Assault Ambush, spam Shadow
 Assault, Crescendo repeat first, + Bloodstalker; `viper` = 30 s boss, Viper Stealth for 20 Spectral Impales, Blade of
@@ -114,12 +122,16 @@ on Shadow Assault 5% skill speed = +1.0% but 10% = +8.6%. Read single numbers fo
 ## Headless Path of Building
 - `vendor/pob`: PathOfBuilding-PoE2 on branch `local-integration` (dev + merged open PRs + local patches, see
   MECHANICS.md). Don't `git pull` it blindly. `vendor/luajit`: LuaJIT built from source. Both are git-ignored; the PRs
-  and local patches are saved in `patches/pob/series/` (see MECHANICS.md "Workflow").
+  and local patches are saved in `patches/pob/series/` (see MECHANICS.md "Workflow"). Each checkout (git worktrees
+  too) has its own `vendor/pob`: `tools/pob_sync.sh` builds it from `patches/pob/` (BASE from GitHub + the series,
+  about a minute) and rebuilds it when `patches/pob/` changes; `pob_headless.sh` and the oracle run it first.
+- `bash tools/pob_patch.sh "<what it fixes>"`: after editing `vendor/pob` (e.g. `src/Modules/ModParser.lua`),
+  regenerates ModCache, commits `LOCAL PATCH: <what>` + the ModCache commit, exports `patches/pob/`.
 - Fresh setup on a new machine (WSL2 Ubuntu):
   ```
   sudo apt install -y build-essential git ffmpeg lua-socket lua-sec      # lua-socket/lua-sec: character import
   git clone https://github.com/LuaJIT/LuaJIT.git vendor/luajit && git -C vendor/luajit checkout b82d612fe6d4 && make -C vendor/luajit
-  git clone https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2.git vendor/pob && bash tools/pob_rebuild.sh
+  bash tools/pob_sync.sh                                                  # vendor/pob from patches/pob
   ```
   Then put the OAuth token file in `.secrets/` (or let the first `refresh.sh` log in) and run `bash tools/refresh.sh`.
 - `bash tools/pob_headless.sh builds/X.xml [@args-file ...] [configVar=value ...] [flags]` — loads the build and prints
@@ -175,9 +187,12 @@ No script for these: write a variant build and measure it with the same rotation
    finally:
        o.close()
    ```
+   A Witch variant: `R.run('bm_reservoir', o, path)`; a planning build without a character:
+   `R.oracle(path, None, ['enemyIsBoss=None', 'enemyLevel=40'])`.
    Single hits: `o = R.oracle(path, '<Name>', persist=False)`, then
    `o.query('Blade of Night', None, conditionAmbushing=True, conditionInStealth=True)` (keys: `OUT_KEYS` in
-   `tools/pob_oracle.lua`; close it with `o.close()`).
+   `tools/pob_oracle.lua`, plus `levelStats` = the stat set's gem stats at its level, `enemyLevel`, `monsterLife`;
+   close it with `o.close()`).
 3. Check PoB reads every new line (`pob_headless.sh <variant> --coverage`) and the attribute requirements (`Str`,
    `Dex`, `Int` outputs).
 Example (2026-12-19): a Parrying Dagger with 48-136 physical replacing the off-hand Obsidian Dagger: Blade of Night
@@ -185,13 +200,15 @@ trash Ambush +27%; replacing the main-hand Engraved Knife (lucky Ambush damage):
 Assault boss rotation. Pure Brutality vs Brutality II on Blade of Night: -8% per hit (it deletes the added fire).
 
 ## Files
-- `tests/golden.py`: regression test, every shared rotation on the frozen build in `tests/fixtures/` (level 57,
-  2026-12-19) against `tests/golden.json`. Run it after any simulator, rule, rotation or PoB change; `--record` to
+- `tests/golden.py`: regression test, every shared rotation on the frozen builds in `tests/fixtures/` (Shadow:
+  ShadyKith level 57, 2026-12-19; Witch: `BloodMage-lvl40.xml`, a planning Blood Mage with Blood Barbs, Vitality Siphon
+  and Sanguine Tides, Bone Cage as the payoff, no gear) against `tests/golden.json`. Run it after any simulator, rule, rotation or PoB change; `--record` to
   accept an intended change. `tests/multichar.py`: a temporary second character (a level-20 Witch,
   `tests/fixtures/SmokeWitch-lvl20.xml`) next to ShadyKith: name resolution, progress args, profile rules, tree
   tools per class, class guards, game-log attribution; it removes the character again.
-- `patches/pob/`: the PoB PRs and local patches as a patch series (`tools/pob_export_patches.sh` writes it,
-  `tools/pob_rebuild.sh` applies it); `BASE` = the upstream commit it applies to.
+- `patches/pob/`: the PoB PRs and local patches as a patch series (`tools/pob_patch.sh` /
+  `tools/pob_export_patches.sh` write it, `tools/pob_sync.sh` / `tools/pob_rebuild.sh` apply it); `BASE` = the upstream
+  commit it applies to. Exporting again gives the same files (stable messages, dates, no "n/m").
 - Per character `<Name>`: `builds/<Name>.xml` (current build, rewritten by every refresh), `builds/profiles/<Name>.json`
   (hand-edited, see "Characters"), `builds/progress/<Name>.args` + `.json` (generated by the sync),
   `builds/raw/<Name>-*` (raw API responses, import log, `<Name>-previous.xml` for the change summary; git-ignored),

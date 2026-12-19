@@ -8,6 +8,7 @@ import os, subprocess, sys
 from collections import namedtuple
 from .oracle import Oracle
 from .engine import Sim
+from .witch import WitchSim
 from .rules import value
 from . import rules
 from .buildinfo import supports_from_build, jagged_edge_shard_cap
@@ -17,9 +18,9 @@ from . import character as C
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SECONDS = 30
 
-# label; policy factory; measure of a finished run (None: the rotation's damage in SECONDS); runs on the necrotic
-# variant (the build + Viper's Bite + Cobra Lash, see necrotic_variant); the class it's made for
-Rotation = namedtuple('Rotation', 'label policy measure needs_necrotic cls')
+# label; policy factory; measure of a finished run (None: the rotation's damage in its fight length); runs on the
+# necrotic variant (the build + Viper's Bite + Cobra Lash, see necrotic_variant); the class it's made for; fight length
+Rotation = namedtuple('Rotation', 'label policy measure needs_necrotic cls seconds', defaults=(SECONDS,))
 ROTATIONS = {
     'sa': Rotation('Shadow Assault boss: knives to 20 -> SA Ambush, spam SA, Crescendo repeat first, + Bloodstalker (30 s)',
                    lambda: P.ek20_shadow_assault(True, True), None, False, 'Shadow'),
@@ -29,6 +30,13 @@ ROTATIONS = {
                     P.bon_oneshot, P.mean_ambush, False, 'Shadow'),
     'necro': Rotation("Necrotic boss: Viper Strike x4 -> Viper's Bite, 1 throw -> Viper Ambush, + Bloodstalker (30 s)",
                       lambda: P.vs_convert(True, 4), None, True, 'Shadow'),
+    # Witch / Blood Mage: the payoff skill is the build's first damaging skill that doesn't inflict Corrupted Blood
+    'bm_exsang': Rotation('Blood Mage boss: Exsanguinate only (its own Corrupted Blood is never removed) (60 s)',
+                          P.exsanguinate_only, None, False, 'Witch', 60),
+    'bm_payoff': Rotation('Blood Mage boss: Exsanguinate until Corrupted Blood covers a payoff hit, then the payoff (60 s)',
+                          P.exsanguinate_payoff, None, False, 'Witch', 60),
+    'bm_reservoir': Rotation('Blood Mage boss: as bm_payoff, + Blood Reservoir when full or before the fight ends (60 s)',
+                             lambda: P.with_reservoir(P.exsanguinate_payoff()), None, False, 'Witch', 60),
 }
 
 
@@ -53,12 +61,16 @@ def _build_info(build):
 
 
 def make_sim(o, build, **overrides):
-    """A Sim for `build` with the shared defaults: the build's supports and Jagged Edge shard cap, the Viper Strike
-    poison limit, 7 knives hitting, single target (no kills), the boss Immobilised once after the first Ambush at
-    10 s or later. Question scripts override what they vary (knives_hitting, kill_interval, immobilise_after=None for
-    trash, extra_lines, ...)."""
+    """A simulator for `build`, by its class. Shadow (engine.Sim) with the shared defaults: the build's supports and
+    Jagged Edge shard cap, the Viper Strike poison limit, 7 knives hitting, single target (no kills), the boss
+    Immobilised once after the first Ambush at 10 s or later. Witch (witch.WitchSim): single target, no Corrupted
+    Blood cap unless enemy_life is given. Question scripts override what they vary (knives_hitting, kill_interval,
+    immobilise_after=None for trash, extra_lines, enemy_life, ...)."""
     character = getattr(o, 'character', None)
     rules.use_character(character, C.profile(character)['rules'] if character else {})
+    cls, _ = C.class_info(build)
+    if cls == 'Witch':
+        return WitchSim(o, **overrides)
     supports, shard_cap = _build_info(build)
     kw = dict(supports=supports, kill_interval=None, knives_hitting=7,
               shard_cap=shard_cap, poison_limits={'Viper Strike': value('viper_poison_limit')},
@@ -67,19 +79,20 @@ def make_sim(o, build, **overrides):
     return Sim(o, **kw)
 
 
-def run(key, o, build, extra_lines=(), seconds=SECONDS, **overrides):
-    """Run rotation `key` on `build` (the oracle must be for that build) and return the finished Sim."""
+def run(key, o, build, extra_lines=(), seconds=None, **overrides):
+    """Run rotation `key` on `build` (the oracle must be for that build) for its fight length (or `seconds`) and
+    return the finished simulator."""
     cls, _ = C.class_info(build)
     if cls != ROTATIONS[key].cls:
         raise C.CharacterError('rotation %r is made for a %s; %s is a %s build' % (key, ROTATIONS[key].cls, build, cls))
     sm = make_sim(o, build, extra_lines=list(extra_lines), **overrides)
-    sm.run(ROTATIONS[key].policy(), seconds)
+    sm.run(ROTATIONS[key].policy(), seconds or ROTATIONS[key].seconds)
     return sm
 
 
-def measure(key, sm, seconds=SECONDS):
+def measure(key, sm, seconds=None):
     f = ROTATIONS[key].measure
-    return f(sm) if f else sm.damage_by(seconds)
+    return f(sm) if f else sm.damage_by(seconds or ROTATIONS[key].seconds)
 
 
 def viper_level(build):

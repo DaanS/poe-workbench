@@ -180,3 +180,43 @@ def vs_convert(bs, n, converter='bite', bite_ambush=False):
         else:
             sm.viper_strike(); sm._since += 1
     return p
+
+
+# --- Witch / Blood Mage (sim/witch.py) ---------------------------------------------------------------
+
+def exsanguinate_only():
+    """Exsanguinate spam: its own Corrupted Blood is never removed (hits that inflict it can't)."""
+    def p(sm):
+        sm.exsanguinate()
+    return p
+
+
+def skill_only(skill):
+    """One skill spammed (e.g. the payoff skill without Exsanguinate, as a reference)."""
+    def p(sm):
+        sm.cast(skill)
+    return p
+
+
+def exsanguinate_payoff(skill=None):
+    """Exsanguinate until the Corrupted Blood on the target covers a whole hit of the payoff skill (the build's first
+    damaging skill that doesn't inflict it, or `skill`), then the payoff skill."""
+    def p(sm):
+        pay = skill or sm.payoff_skill()
+        if pay and sm.cb >= sm.hit_damage(pay):
+            sm.cast(pay)
+        else:
+            sm.exsanguinate()
+    return p
+
+
+def with_reservoir(base, fill_pct=100, dump_at_end=True):
+    """`base`, plus Blood Reservoir whenever it is at least fill_pct% full and not already expelling. dump_at_end: also
+    when the fight ends before the expulsion would (the blood would otherwise be lost when the window closes)."""
+    def p(sm):
+        ending = dump_at_end and sm.fight_end - sm.t <= sm.expulsion_duration() if sm.can_expel() else False
+        if sm.can_expel() and (sm.reservoir_fill() >= fill_pct / 100 - 1e-9 or ending):
+            sm.blood_reservoir()
+        else:
+            base(sm)
+    return p

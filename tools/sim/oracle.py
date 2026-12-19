@@ -19,9 +19,14 @@ class Oracle:
         self.base_args = list(base_args)
         h = hashlib.sha256(open(self.build, 'rb').read())
         h.update(open(os.path.join(ROOT, 'tools', 'pob_oracle.lua'), 'rb').read())  # new output fields -> new cache
-        # PoB's own version (vendor/pob commit, plus uncommitted changes): a PoB patch or rebuild -> new cache
+        # this checkout's vendor/pob in step with patches/pob (once per process tree), before reading its version
+        if not os.environ.get('POB_SYNCED'):
+            subprocess.run(['bash', os.path.join(ROOT, 'tools', 'pob_sync.sh')], check=True)
+            os.environ['POB_SYNCED'] = '1'
+        # PoB's content (vendor/pob tree, plus uncommitted changes), not its commit: checkouts that built the same
+        # patches share answers; a PoB patch or rebuild -> new cache
         pob = os.path.join(ROOT, 'vendor', 'pob')
-        h.update(subprocess.run(['git', '-C', pob, 'rev-parse', 'HEAD'], capture_output=True).stdout)
+        h.update(subprocess.run(['git', '-C', pob, 'rev-parse', 'HEAD^{tree}'], capture_output=True).stdout)
         h.update(subprocess.run(['git', '-C', pob, 'diff', 'HEAD'], capture_output=True).stdout)
         for a in self.base_args:
             h.update(a.encode())

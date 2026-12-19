@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: local <local@localhost>
 Date: Sat, 19 Dec 2026 13:24:35 +0100
-Subject: [PATCH 1/9] PR #2809: Add support for Jagged Edge Shards
+Subject: [PATCH] PR #2809: Add support for Jagged Edge Shards
 
 Upstream PR https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/2809, head a7294f55f30e4e2ebf3d6307765bb514a7a39e7b, merged into local-integration as cef0d73f5f705c3506d5a11b3fdb96197e678b06 (diff against the first parent, so it includes the merge's conflict resolution).
 ---

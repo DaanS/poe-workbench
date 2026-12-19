@@ -1,4 +1,31 @@
 {
+ "bm_exsang": {
+  "actions": 61,
+  "by_action": {
+   "Exsanguinate": 4300.5
+  },
+  "measure": 4298.717268578775,
+  "total": 4298.717268578775
+ },
+ "bm_payoff": {
+  "actions": 61,
+  "by_action": {
+   "Bone Cage": 7817.6,
+   "Exsanguinate": 2044.5
+  },
+  "measure": 9860.758291485206,
+  "total": 9860.758291485206
+ },
+ "bm_reservoir": {
+  "actions": 63,
+  "by_action": {
+   "Blood Reservoir": 0.0,
+   "Bone Cage": 6107.5,
+   "Exsanguinate": 2538.0
+  },
+  "measure": 27261.551864797944,
+  "total": 27261.551864797944
+ },
  "bon": {
   "actions": 107,
   "by_action": {

@@ -1,8 +1,9 @@
 # Mechanics status (updated 2026-12-19)
 
 Build: ShadyKith, Shadow / Assassin (`builds/ShadyKith.xml`; level 57 on 2026-12-19, `refresh.sh` prints the
-current one). PoB2 0.26.0 (PoE2 1.0). The simulator's mechanics below are the Shadow's; PoB's part works for any
-class. Playstyle rules (`rules.PLAYSTYLE`: `remnant_pickup_pct`, `boss_immobilised_once`, `prey_dies_at_next_kill`,
+current one). PoB2 0.26.0 (PoE2 1.0). The simulator's mechanics below are the Shadow's; the Witch / Blood Mage's
+(planned character, planning build `tests/fixtures/BloodMage-lvl40.xml`) are in their own section near the end.
+PoB's part works for any class. Playstyle rules (`rules.PLAYSTYLE`: `remnant_pickup_pct`, `boss_immobilised_once`, `prey_dies_at_next_kill`,
 `full_life_pct`) are ShadyKith's defaults and can differ per character (its profile's `rules`).
 Two layers: **PoB** computes single hits in a given state; the **simulator** (`tools/sim/`) handles everything over
 time. Simulator rules and their status are in `tools/sim/rules.py`.
@@ -29,6 +30,9 @@ Local patches, one `LOCAL PATCH: ...` commit each (source files only):
   sets `conditionEnemyPoisoned` while a poison is active.
 - Single-application ailment inputs (CalcOffence): per hand `PoisonSourceHitMin/Max`, `PoisonSourceCritMin/Max`,
   `PoisonPerSourceDPS`, for the simulator's own stack selection (no parser change, no ModCache commit).
+- "with Skills / Spells that cost Life" and "Spells which cost Life gain" also count percentage Life costs
+  (`LifePercentCost`): Sacrificial Blood's spell damage now applies to Exsanguinate (5% Life; +40% line: 70.5 -> 97.6
+  per hit on the planning build). 2026-12-19.
 
 `Data/ModCache.lua` (PoB's cache of parsed modifier lines) is generated, never edited: each parser change or merge is
 followed by a separate `LOCAL: regenerate ModCache ...` commit. Without it PoB serves stale parses.
@@ -38,13 +42,18 @@ The PRs and local patches are saved in this repo as a linear patch series, `patc
 including any conflict resolution from merging it, then one per `LOCAL PATCH`; ModCache left out), applying on the
 upstream commit in `patches/pob/BASE`. `vendor/pob` itself is git-ignored, so the series is the backup.
 
-Changing a PoB parser/config line:
-1. Edit `src/Modules/ModParser.lua` / `ConfigOptions.lua`, test with
+Each checkout has its own `vendor/pob` (git worktrees too), built from `patches/pob/` by `tools/pob_sync.sh`: on first
+use it fetches BASE from GitHub (one snapshot) and applies the series (about a minute); when `patches/pob/` changes
+(a merge, a branch switch) the next PoB run rebuilds it. It leaves `vendor/pob` alone while it has uncommitted changes
+(a patch in progress) and refuses to drop commits that aren't exported. It never runs git in another checkout.
+
+Changing a PoB parser/config line (any checkout, worktrees included):
+1. Edit `vendor/pob/src/Modules/ModParser.lua` / `ConfigOptions.lua`, test with
    `bash tools/pob_headless.sh builds/ShadyKith.xml --regenerate-mod-cache --parse="<line>"`.
-2. `git -C vendor/pob commit <source files> -m "LOCAL PATCH: <what>"`.
-3. `git -C vendor/pob commit src/Data/ModCache.lua -m "LOCAL: regenerate ModCache after <what>"`.
-4. `bash tools/pob_export_patches.sh` (rewrites `patches/pob/`, and checks the series replays to the same code).
-5. Note the patch in the list above.
+2. `bash tools/pob_patch.sh "<what>"`: regenerates ModCache, commits `LOCAL PATCH: <what>` + `LOCAL: regenerate
+   ModCache after <what>`, exports `patches/pob/` (checking the series replays to the same code).
+3. Note the patch in the list above; `tests/golden.py`; commit `patches/pob/` with the rest. Other checkouts pick it up
+   after the merge, by themselves.
 
 Adding an upstream PR: `git -C vendor/pob fetch origin pull/<N>/head:pr-<N>`, `git -C vendor/pob merge --no-edit pr-<N>`
 (on a ModCache conflict keep either side, it's regenerated), regenerate and commit ModCache as in step 3, then steps 4-5
@@ -62,7 +71,8 @@ and regenerates + commits ModCache. A patch that no longer applies stops `git am
 `git -C vendor/pob am --continue`, or `git -C vendor/pob am --skip` for a PR upstream has merged (then drop it from the
 table); finish with `bash tools/pob_rebuild.sh --finish`. Tested 2026-12-19: the series replays identically on BASE and
 applies cleanly 20 upstream commits earlier. Simulator caches (`builds/cache/`) are keyed by the build, the oracle
-script and the `vendor/pob` commit (plus uncommitted changes), so they go stale on their own.
+script and the `vendor/pob` content (its tree, plus uncommitted changes), so they go stale on their own; rebuilding the
+same series gives the same tree (checked 2026-12-19), so checkouts share answers.
 
 ## Modelled
 **In PoB (per hit):** every tree node (Shadow variants) and item line except those listed below; Spirit and
@@ -169,6 +179,76 @@ damage. Packs: the Prey is assumed to die at the next kill within 8 s, triggerin
 - Necrosectomy: increased Impale Magnitude per Necrotic stack (expected stacks), passed to PoB. Instilled Venom: each
   attack hit Withers (4 s) with 10% chance per Necrotic stack (expected value, capped at 100%).
 
+## Witch / Blood Mage (simulator `tools/sim/witch.py`, 2026-12-19)
+Sources: PoB's gem data and poe2db.tw tooltips / keyword texts (both good, neither infallible). Rules with status
+and source: `rules.py`, Witch / Blood Mage section. Question script: `tools/sim_bloodmage.py`.
+
+**What PoB does** (checked on the planning build): builds Exsanguinate (Blood Barbs), Life Remnants (Sanguimancy) and
+Blood Reservoir (Sanguine Tides) from the tree at a level that follows the character (10 at level 40); computes
+Exsanguinate's hit, Life costs (5% Life; Sanguimancy's "Base Life Cost equal to Base Mana Cost" is parsed) and leech
+(incl. monster leech resistance by level; no maximum leech rate in 1.0). It does not compute Corrupted Blood (its
+"Damage over Time" stat set returns 0), remnants or the reservoir.
+
+**Exsanguinate**: Blood Barbs (2 points: Sanguimancy is free) or an Offering Wand (level 38); not a gem from uncut gems
+(item-granted, like the wand skills). Fires tendrils at up to 3 targets, chains 2 times with 20% more damage per
+chain, 1 s cast, 15% crit. On a boss one tendril hits (assumed; chains need other enemies).
+
+**Corrupted Blood (1.0)**, from the keyword text (https://poe2db.tw/us/Corrupted_Blood): not damage over time but a pool
+on the target. A hit that inflicts it adds the gem's % of the damage dealt (Exsanguinate 200%), up to half the
+target's maximum Life. Life the target loses to damage removes as much Corrupted Blood and is lost again (doubled);
+loss beyond the pool isn't doubled. Hits that inflict it can't remove it, so **Exsanguinate alone never cashes it in**:
+another skill (or damage over time, assumed) has to. Excess Life recovery removes it harmlessly. No duration is given
+(assumed none; `--rule cb_duration_s=1` reads PoB's hidden 1 s duration: then a 1 s payoff skill comes too late).
+The extra Life loss doesn't leech (assumed).
+
+**Life** (only as far as Blood Reservoir needs it): starts full; costs come off it (a use costing more than your Life is
+still cast and counted as unpaid); leech instances (PoB's amount per hit over its duration) and regeneration fill only
+missing Life, sharing it by rate; without Sanguine Tides leech ends when Life is full. Life Remnants: one per hit at most
+every 3 s, 112 Life at gem level 10, picked up at `life_remnant_pickup_pct` (assumed 50%, a playstyle rule), may
+overflow maximum Life (the overflow stays until spent, assumed). No damage taken (the player's rule for conditions on
+your own Life; enemy damage would fill the reservoir further).
+
+**Blood Reservoir** (https://poe2db.tw/us/Blood_Reservoir): stores 100% of Life recovered by leech and 200% of Life from
+remnants, up to the gem's maximum (1760 at level 10). Using it (instant, assumed) starts Blood Expulsion: unscalable
+physical damage per second equal to the stored blood, for 4 s plus up to 100% more by how full it was (proportional,
+assumed), within 3 m (the boss is assumed in range); it removes Corrupted Blood (assumed). One expulsion at a time; the
+reservoir refills meanwhile (assumed). Its damage depends only on Life recovered, i.e. on your Life costs and remnants,
+not on damage modifiers.
+
+**Conditions on your own Life** (player, 2026-12-19): where a simulator tracks Life (the Witch), "on Full Life" and "on
+Low Life" lines come from the tracked Life at each use (Full: at or above maximum, remnant overflow included; Low: at
+or below PoB's `LowLifePercentage`). Elsewhere `full_life_pct` stays a "build for it" option (0 by default). On the
+planning build you are on Full Life about 25% of the fight (`full%` in `sim_bloodmage.py`): average Life is ~97%,
+but mostly just below maximum.
+
+**Tree lines the simulator reads itself** (PoB parses them but doesn't apply them to Life Remnants, or drops the
+condition): "Remnants you create have N% increased effect", "N% chance to create an additional Remnant", "N% chance for
+Remnants you create to grant their effects twice" (applied to Life Remnants at expected value, assumed),
+"Regenerate N% of maximum Life per second if you have collected a Remnant Recently" (at the chance a remnant was picked
+up in the past 4 s), "N% increased Cast Speed for each different Spell you've Cast in the last eight seconds" (counts
+the different spells of the 8 s before each cast; PoB drops the condition and would give a flat N%). Remnant pickup
+range is listed but not valued: it is what `life_remnant_pickup_pct` estimates. Regeneration fills missing Life before
+leech can, so regeneration lines take fill away from the reservoir (Vigorous Remnants: -0.4k on the planning build).
+
+**Pin** (https://poe2db.tw/us/Keywords "Pinned"; PoB `CalcOffence` poise buildup): some skills and lines make damage
+build Pin (Bone Cage: "Hits are Pinning", as though dealing 50% more damage; Touch of the Grave: "Physical Spell
+Critical Hits build Pin"). PoB gives the buildup per hit as % of the Pin threshold (`PinBuildupAvg`); the simulator
+adds it up, Pins at 100% for 3 s (`pin_duration_s`), then starts again (no decay or immunity, assumed), and while Pinned
+looks PoB up with "enemy Pinned / Immobilised" (Ossification, Excruciation and other Pinned / Immobilised lines). A
+unique boss has 500% more threshold (PoB's MonsterUnique2; its extra 213% for map bosses is not counted for campaign
+bosses). On the planning build Bone Cage Pins a level-40 boss about once a minute (3 s of 60), a normal monster every
+~12 s; Touch of the Grave adds little on a boss (Exsanguinate's 15% crits: 0.7% buildup per hit). `--normal` in
+`sim_bloodmage.py` uses a normal monster's threshold. Pin duration lines (Pinned support) aren't read yet.
+
+**Sacrificial Blood** ("N% increased Spell Damage with Spells that cost Life") applies to Exsanguinate since the local
+patch of 2026-12-19 (PoB only checked flat Life costs; list above).
+
+Result on the planning build (level 40, no gear, 60 s boss, 2026-12-19): Exsanguinate only 4.3k; Bone Cage only 7.5k;
+Exsanguinate until the pool covers a Bone Cage hit, then Bone Cage 9.9k (Corrupted Blood +3.9k); + Blood Reservoir when
+full or before the fight ends 27.3k (two expulsions 16.7k). Remnants gave most of the stored blood; without them leech
+couldn't pay the costs (Life reached 0). The reservoir's size makes its tooltip reading the first thing to check in
+game (IN_GAME_TESTS.md).
+
 ## Not modelled (numbers missing or approximate)
 | Mechanic | Effect |
 |---|---|
@@ -182,7 +262,8 @@ damage. Packs: the Prey is assumed to die at the next kill within 8 s, triggerin
 | Bleeding (off-hand Obsidian Dagger: "Ambushing Hits with this weapon inflict Bleeding"; PoB: 50% bleed chance averaged over both hands) | PoB computes `BleedChance` / `BleedDPS`, the simulator adds no bleed damage and doesn't count it as a damaging ailment (Weak Points' ailment line stays off unless poison is applied). Doesn't matter for one-shots; boss totals somewhat low (not measured) |
 | Duplicity (in the build since 2026-12-16) | not modelled |
 | Per-hit crit spread | hits use PoB's crit-averaged damage; results are expected values. With ~14 hits per Blade of Night Ambush (Shade echoes included) the spread is small; a per-hit Monte Carlo was done once (2026-12-19), assuming each echo rolls its own crit |
-| Mana (costs, regeneration, flasks) | deliberately left out: every result assumes you can pay. Sustain is a yes/no judgement the player makes (2026-12-18); check a skill's cost with `pob_headless.sh --main=Skill --outputs=ManaCost,ManaPerSecondCost,ManaRegenRecovery` |
+| Witch: packs (3 tendrils, chains, kills, the Corrupted Blood cap at a normal monster's Life), channelled payoff skills (Bonestorm) beyond PoB's per-cast value, Dominate, curses (Whispers of the Flesh; uptime and delay), supports that add Corrupted Blood, enemy damage filling Blood Reservoir, Skill Effect Duration on Blood Expulsion (PoB has no duration for it), Pin duration lines, enemy Armour Break (enemy armour cuts Exsanguinate's hit a lot: 70 to 25 at 5,000 armour) | single-target boss numbers only; the payoff skill counts at PoB's per-cast damage |
+| Mana (costs, regeneration, flasks) | deliberately left out: every result assumes you can pay (the Witch simulator tracks Life, not mana). Sustain is a yes/no judgement the player makes (2026-12-18); check a skill's cost with `pob_headless.sh --main=Skill --outputs=ManaCost,ManaPerSecondCost,ManaRegenRecovery` |
 
 Still-unparsed lines (`--coverage`): Darkness Effect (the simulator reads it itself), Eye for Trouble's flask-charge line, Prospero's Blade, charm trigger texts, one
 jewel line about Sand Disks.

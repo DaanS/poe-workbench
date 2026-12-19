@@ -1,7 +1,8 @@
 """Regression test: every shared rotation on a frozen copy of the build must give the stored numbers.
 
-Runs each rotation in tools/sim/rotations.py on tests/fixtures/ (build, necrotic variant and progress args frozen on
-2026-12-19, level 57) and compares the measure, the 30 s total and the damage per action with tests/golden.json.
+Runs each rotation in tools/sim/rotations.py on tests/fixtures/ (Shadow: ShadyKith's build, necrotic variant and
+progress args frozen on 2026-12-19, level 57; Witch: the planning Blood Mage, level 40) and compares the measure, the
+total over the rotation's fight length and the damage per action with tests/golden.json.
 The simulator is deterministic, so any difference means the engine, a rotation, a rule or PoB changed.
 If the change is intended, re-record and say so: python3 -I tests/golden.py --record
 
@@ -17,19 +18,27 @@ FIX = os.path.join('tests', 'fixtures')
 BUILD = os.path.join(FIX, 'ShadyKith-lvl57.xml')
 NECRO = os.path.join(FIX, 'ShadyKith-lvl57-necrotic.xml')
 ARGS = ['@' + os.path.join(FIX, 'progress-lvl57.args'), 'enemyIsBoss=None']
+# Witch rotations: a planning Blood Mage (level 40, Blood Barbs + Vitality Siphon + Sanguine Tides, Bone Cage as the
+# payoff skill), enemy level 40, no quest rewards
+WITCH = os.path.join(FIX, 'BloodMage-lvl40.xml')
+WITCH_ARGS = ['enemyIsBoss=None', 'enemyLevel=40']
 GOLDEN = os.path.join(ROOT, 'tests', 'golden.json')
 REL = 1e-6     # deterministic: only float noise is tolerated
 
 
 def run(key):
-    build = NECRO if R.ROTATIONS[key].needs_necrotic else BUILD
-    o = R.oracle(build, None, ARGS)
+    rot = R.ROTATIONS[key]
+    if rot.cls == 'Witch':
+        build, args = WITCH, WITCH_ARGS
+    else:
+        build, args = (NECRO if rot.needs_necrotic else BUILD), ARGS
+    o = R.oracle(build, None, args)
     try:
         sm = R.run(key, o, build)
         by_action = {}
         for (_, act, dmg, _, _) in sm.log:
             by_action[act] = round(by_action.get(act, 0) + dmg, 1)
-        return dict(measure=R.measure(key, sm), total=sm.damage_by(R.SECONDS), actions=len(sm.log), by_action=by_action)
+        return dict(measure=R.measure(key, sm), total=sm.damage_by(rot.seconds), actions=len(sm.log), by_action=by_action)
     finally:
         o.close()
 

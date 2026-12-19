@@ -3,7 +3,7 @@
 Numbers the simulator currently takes from estimates or assumptions. Each one names the setting to change once it's
 measured: `--rule name=value` for rules in `tools/sim/rules.py`, otherwise the script option. Playstyle rules
 (`rules.PLAYSTYLE`) are per character: put a measured value in that character's `builds/profiles/<Name>.json`
-`rules`. Everything below is ShadyKith's (Shadow); add a section per character.
+`rules`. One section per character.
 
 ## ShadyKith (Shadow / Assassin)
 
@@ -29,3 +29,20 @@ measured: `--rule name=value` for rules in `tools/sim/rules.py`, otherwise the s
 | Measured 2026-12-18 (tests recording): one remnant gives about 3 Darkness; a Blade of Night strike on an Engulfed enemy with the Impale support about 1 per Impale | done | `remnant_darkness`, `darkness_per_impale_on_engulfed` | |
 | Does each Shade echo roll its own crit, or copy the crit of the hit it repeats? | own roll (assumed) | only in the one-off crit spread check (MECHANICS.md) | How uneven a crit-heavy tree's Ambushes are |
 | Does the Darkness bar keep its width and stand for your new maximum when maximum Darkness goes up (A Debt to Darkness)? | yes (assumed) | `clip_hud.py --max-darkness` | Reading recordings after taking +maximum Darkness |
+
+## Planned Blood Mage (Witch; planning build, no character yet)
+
+| What | Current value | Where it's set | Why it matters |
+|---|---|---|---|
+| Blood Expulsion: is its damage per second really the whole stored amount (e.g. 1760/s at gem level 10 for 4-8 s)? | yes (poe2db tooltip) | `witch.py` `blood_reservoir` | The reservoir is the biggest number on the planning build (two expulsions 16.7k vs 9.9k from all hits in 60 s) |
+| How long Blood Expulsion lasts at half / full reservoir | 6 s / 8 s (4 s + up to 100% by fill, assumed proportional) | `blood_expulsion_duration_by_fill` | Whether to wait for a full reservoir |
+| Does Corrupted Blood expire (e.g. after 1 s)? | never (assumed) | `cb_duration_s` | With 1 s, Exsanguinate -> a 1 s payoff skill gets no doubling at all |
+| Does a second Exsanguinate hit remove the Corrupted Blood of the first? | no (keyword + guide) | `cb_inflicting_hits_dont_remove` | Exsanguinate spam vs needing a payoff skill |
+| Does Blood Expulsion (damage over time) remove Corrupted Blood? | yes (assumed) | `cb_removed_by_dot` | Expulsion damage doubled while the pool lasts |
+| Share of Life Remnants picked up on a boss | 50% (assumed) | `life_remnant_pickup_pct` (playstyle: per character) | Sustain of the 5% Life cost and most of the reservoir's fill |
+| Does remnant Life above maximum stay until spent? | yes (assumed) | `remnant_overflow_stays` | How much leech has to refill (reservoir fill) |
+| How many tendrils hit one boss per cast | 1 (assumed) | `exsanguinate_tendrils_per_target` | Exsanguinate damage and Corrupted Blood on bosses |
+| Is using Blood Reservoir instant? | yes (castTime 0, assumed) | `blood_reservoir_use_time_s` | Small |
+| Does Skill Effect Duration lengthen Blood Expulsion? | no (PoB has no duration stat for it) | `blood_expulsion_duration_s` | If yes, duration nodes multiply the reservoir's damage |
+| Do "Remnants you create" lines (increased effect, additional Remnant, effects twice) affect Life Remnants? | yes (assumed) | `remnant_lines_apply_to_life_remnants` | Remnants give most of the reservoir's fill; 20% + 10% + 15% = +3.1k on the planning build |
+| How often does a campaign boss get Pinned by Bone Cage? Does Pin buildup decay, and is there immunity after a Pin? | ~once a minute at level 40; no decay, no immunity (assumed) | `pin_boss_poise_more_pct`, `pin_buildup_resets` | Value of the Pinned / Immobilised nodes (Ossification, Excruciation) |

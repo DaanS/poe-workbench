@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: local <local@localhost>
 Date: Sat, 19 Dec 2026 13:24:36 +0100
-Subject: [PATCH 8/9] LOCAL PATCH: "on targets that are not Poisoned" uses the
+Subject: [PATCH] LOCAL PATCH: "on targets that are not Poisoned" uses the
  enemy Poisoned condition
 
 From local-integration commit c5b1335995940dc912ddbc6286ccdfc4a4af89e2.

@@ -1,8 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: local <local@localhost>
 Date: Sat, 19 Dec 2026 13:24:35 +0100
-Subject: [PATCH 4/9] PR #2740: Add support for Impale application and
- extraction
+Subject: [PATCH] PR #2740: Add support for Impale application and extraction
 
 Upstream PR https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/2740, head 5a704b7c0cf15d992bd35a16d5c3fe2ddac9bf54, merged into local-integration as 0e5bedb182c1ae54050e8b9719b26a50daebe7bb (diff against the first parent, so it includes the merge's conflict resolution).
 ---

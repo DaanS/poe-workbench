@@ -11,6 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 os.chdir(ROOT)
 from sim import character as C, rotations as R, rules
+from sim.witch import WitchSim
 import tree_value as tv
 import tree_search as ts
 import sync_progress as sp
@@ -77,8 +78,9 @@ def t_oracle_and_sim():
         assert o.key != R.oracle(C.build_path(MAIN), MAIN, persist=False).key
         q = o.query('Fireball')
         assert (q.get('AverageDamage') or 0) > 0, q
-        sm = R.make_sim(o, C.build_path(NAME))            # a build without Shroud, Darkness or Shades
-        assert sm.shroud_max == 0 and not sm.can_shroud()
+        sm = R.make_sim(o, C.build_path(NAME))            # a Witch: the Witch simulator, no ascendancy
+        assert isinstance(sm, WitchSim) and sm.reservoir is None and sm.remnant is None, type(sm)
+        assert sm.max_life > 0 and sm.cast('Fireball') > 0
         assert rules.value('remnant_pickup_pct') == 50     # the Witch's profile
         raises(lambda: R.run('sa', o, C.build_path(NAME)), 'made for a Shadow')
     finally:

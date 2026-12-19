@@ -90,8 +90,9 @@ def _run(job):
         for skill, sups in job:
             if sups and (o.query(skill).get('Cooldown') or 0) > 0:
                 return job, None, 'gives %s a cooldown (rotation would ignore it)' % skill, 0
-        sm.run(R.ROTATIONS[W['rot']].policy(), SECONDS)
-        b = sm.damage_breakdown(SECONDS)
+        secs = R.ROTATIONS[W['rot']].seconds
+        sm.run(R.ROTATIONS[W['rot']].policy(), secs)
+        b = sm.damage_breakdown(secs)
         return job, R.measure(W['rot'], sm), b.get('poison', 0), sm.necrotic_damage
     except Exception as ex:          # a support PoB or the simulator can't handle: report, don't stop
         return job, None, repr(ex)[:120], 0
@@ -210,7 +211,7 @@ def main():
             for d, j in ranked[:5]:
                 print('  %7.0f  %+6.1f%%  %s' % (d, 100 * (d / ref[0] - 1), ' | '.join('%s: %s' % (k, ' + '.join(cb)) for k, cb in j)))
             print('\nAll numbers are the measure above (bon: one Ambush\'s damage to its target; others: the whole rotation\'s damage in %d s). Supports PoB doesn\'t fully model count only as '
-                  'far as PoB and the simulator handle them; speed supports value lumpily (see README).' % SECONDS)
+                  'far as PoB and the simulator handle them; speed supports value lumpily (see README).' % R.ROTATIONS[a.rotation].seconds)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

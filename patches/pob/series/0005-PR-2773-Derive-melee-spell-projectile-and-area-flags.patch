@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: local <local@localhost>
 Date: Sat, 19 Dec 2026 13:24:35 +0100
-Subject: [PATCH 5/9] PR #2773: Derive melee, spell, projectile and area flags
- when baseFlags is empty
+Subject: [PATCH] PR #2773: Derive melee, spell, projectile and area flags when
+ baseFlags is empty
 
 Upstream PR https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/2773, head 2a998e934b624253ebbd8d88e919b28abe061888, merged into local-integration as d6ec071fa63d784fdc151c50424a505c19e09837 (diff against the first parent, so it includes the merge's conflict resolution).
 ---

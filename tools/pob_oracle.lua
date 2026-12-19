@@ -142,6 +142,11 @@ local OUT_KEYS = {
   "BleedChance", "BleedDPS", "WithPoisonDPS", "Life", "Spirit", "SpiritUnreserved", "ProjectileCount", "Rage", "MaximumRage", "RageEffect",
   "EnergyShield", "Evasion", "Armour", "Mana", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Str", "Dex", "Int",
   "MovementSpeedMod",
+  -- Life costs, leech and regeneration (the Blood Mage simulator tracks Life)
+  "LifeCost", "LifePercentCost", "ManaCost", "LifeLeechAmountPerHit", "LifeLeechDuration", "LifeLeechRateTotal",
+  "LifeRegenRecovery", "LowLifePercentage",
+  -- Pin buildup per hit, % of a normal monster's Pin threshold at the enemy level (the Witch simulator scales it)
+  "PinBuildupAvg",
 }
 local HAND_KEYS = { "AverageHit", "AverageDamage", "Speed", "CastRate", "HitChance", "CritChance", "ImpaleAddedDamage", "PoisonDamage",
   "PoisonChanceOnHit", "PoisonChanceOnCrit", "PoisonSourceHitMin", "PoisonSourceHitMax", "PoisonSourceCritMin",
@@ -185,6 +190,21 @@ local function query(q)
     multipliers[s.label] = (sl and sl.baseMultiplier) or (top and top.baseMultiplier) or 1
   end
   res.statSetBaseMultipliers = multipliers
+  -- the queried stat set's gem stats at this level (constant stats + per-level values), for mechanics the
+  -- simulator applies itself (e.g. Corrupted Blood %, Blood Reservoir capacity, Life per remnant)
+  local levelStats = {}
+  local set = sets[setIndex]
+  if set then
+    for _, cs in ipairs(set.constantStats or {}) do levelStats[cs[1]] = cs[2] end
+    local sl = set.levels and set.levels[lvl]
+    for i, name in ipairs(set.stats or {}) do
+      if sl and type(sl[i]) == "number" then levelStats[name] = sl[i] end
+    end
+  end
+  res.levelStats = levelStats
+  -- enemy level and the base Life of a normal monster of that level (PoB's monster Life table)
+  res.enemyLevel = env.enemyLevel
+  res.monsterLife = env.enemyLevel and data.monsterLifeTable[env.enemyLevel] or nil
   res.skillTypes = {}
   for t, on in pairs(ms and ms.skillTypes or {}) do
     if on then for name, id in pairs(SkillType) do if id == t then res.skillTypes[#res.skillTypes + 1] = name end end end
