@@ -144,7 +144,7 @@ local OUT_KEYS = {
   "MovementSpeedMod",
   -- Life costs, leech and regeneration (the Blood Mage simulator tracks Life)
   "LifeCost", "LifePercentCost", "ManaCost", "LifeLeechAmountPerHit", "LifeLeechDuration", "LifeLeechRateTotal",
-  "LifeRegenRecovery", "LowLifePercentage",
+  "LifeRegenRecovery", "LowLifePercentage", "LifePerSecondCost",
   -- Pin buildup per hit, % of a normal monster's Pin threshold at the enemy level (the Witch simulator scales it)
   "PinBuildupAvg",
 }

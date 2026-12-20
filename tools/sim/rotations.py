@@ -37,6 +37,9 @@ ROTATIONS = {
                           P.exsanguinate_payoff, None, False, 'Witch', 60),
     'bm_reservoir': Rotation('Blood Mage boss: as bm_payoff, + Blood Reservoir when full or before the fight ends (60 s)',
                              lambda: P.with_reservoir(P.exsanguinate_payoff()), None, False, 'Witch', 60),
+    'bm_bonestorm': Rotation('Blood Mage boss: Bonestorm released at 20 spikes + Blood Reservoir when full or before '
+                             'the fight ends (60 s)',
+                             lambda: P.with_reservoir(P.skill_only('Bonestorm')), None, False, 'Witch', 60),
 }
 
 

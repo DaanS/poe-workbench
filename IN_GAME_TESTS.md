@@ -35,7 +35,7 @@ measured: `--rule name=value` for rules in `tools/sim/rules.py`, otherwise the s
 | What | Current value | Where it's set | Why it matters |
 |---|---|---|---|
 | Blood Expulsion: is its damage per second really the whole stored amount (e.g. 1760/s at gem level 10 for 4-8 s)? | yes (poe2db tooltip) | `witch.py` `blood_reservoir` | The reservoir is the biggest number on the planning build (two expulsions 16.7k vs 9.9k from all hits in 60 s) |
-| How long Blood Expulsion lasts at half / full reservoir | 6 s / 8 s (4 s + up to 100% by fill, assumed proportional) | `blood_expulsion_duration_by_fill` | Whether to wait for a full reservoir |
+| How long Blood Expulsion lasts (base), and at half / full reservoir | 4 s base (poe2db; most sites list no duration), 6 s / 8 s (up to 100% more by fill, assumed proportional) | `blood_expulsion_duration_s`, `blood_expulsion_duration_by_fill` | The reservoir's whole damage scales with it; whether to wait for a full reservoir |
 | Does Corrupted Blood expire (e.g. after 1 s)? | never (assumed) | `cb_duration_s` | With 1 s, Exsanguinate -> a 1 s payoff skill gets no doubling at all |
 | Does a second Exsanguinate hit remove the Corrupted Blood of the first? | no (keyword + guide) | `cb_inflicting_hits_dont_remove` | Exsanguinate spam vs needing a payoff skill |
 | Does Blood Expulsion (damage over time) remove Corrupted Blood? | yes (assumed) | `cb_removed_by_dot` | Expulsion damage doubled while the pool lasts |
@@ -43,6 +43,8 @@ measured: `--rule name=value` for rules in `tools/sim/rules.py`, otherwise the s
 | Does remnant Life above maximum stay until spent? | yes (assumed) | `remnant_overflow_stays` | How much leech has to refill (reservoir fill) |
 | How many tendrils hit one boss per cast | 1 (assumed) | `exsanguinate_tendrils_per_target` | Exsanguinate damage and Corrupted Blood on bosses |
 | Is using Blood Reservoir instant? | yes (castTime 0, assumed) | `blood_reservoir_use_time_s` | Small |
+| Bonestorm on one boss: do all released spikes hit, and does each spike's explosion hit it too? | all spikes, projectile + explosion (assumed) | `bonestorm_spikes_hit_pct`, `bonestorm_explosion_hits` | Bonestorm's damage: the explosion is 41% of a spike's (36 + 25 at gem level 10) |
+| Does releasing Bonestorm take time beyond the channel? | no (assumed) | `bonestorm_release_time_s` | Bonestorm's damage per second |
 | Does Skill Effect Duration lengthen Blood Expulsion? | no (PoB has no duration stat for it) | `blood_expulsion_duration_s` | If yes, duration nodes multiply the reservoir's damage |
 | Do "Remnants you create" lines (increased effect, additional Remnant, effects twice) affect Life Remnants? | yes (assumed) | `remnant_lines_apply_to_life_remnants` | Remnants give most of the reservoir's fill; 20% + 10% + 15% = +3.1k on the planning build |
 | How often does a campaign boss get Pinned by Bone Cage? Does Pin buildup decay, and is there immunity after a Pin? | ~once a minute at level 40; no decay, no immunity (assumed) | `pin_boss_poise_more_pct`, `pin_buildup_resets` | Value of the Pinned / Immobilised nodes (Ossification, Excruciation) |

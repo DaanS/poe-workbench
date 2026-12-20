@@ -1,4 +1,14 @@
 {
+ "bm_bonestorm": {
+  "actions": 51,
+  "by_action": {
+   "Blood Reservoir": 0.0,
+   "Bonestorm channel": 0.0,
+   "Bonestorm release": 30532.5
+  },
+  "measure": 42085.530471519065,
+  "total": 42085.530471519065
+ },
  "bm_exsang": {
   "actions": 61,
   "by_action": {

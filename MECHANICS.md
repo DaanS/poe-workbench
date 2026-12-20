@@ -243,6 +243,26 @@ bosses). On the planning build Bone Cage Pins a level-40 boss about once a minut
 **Sacrificial Blood** ("N% increased Spell Damage with Spells that cost Life") applies to Exsanguinate since the local
 patch of 2026-12-19 (PoB only checked flat Life costs; list above).
 
+**Bonestorm** (channelled payoff; PoB act_int.lua, https://poe2db.tw/us/Bonestorm): PoB computes one spike only (the
+stage count its formula multiplies by is never set). The simulator channels: one stage per PoB skill time (0.125 s,
+scaled by cast speed) adds as many spikes as the skill fires projectiles, up to 20, at least 300 ms; the Life cost per
+second (Sanguimancy: equal to the mana cost, 20/s at gem level 10) is paid while channelling. On release every spike
+hits with its projectile and its explosion (assumed; 36 + 25 at gem level 10), each hit removing Corrupted Blood,
+leeching, rolling crits. Impale (200% more magnitude) only adds to *attack* hits, so it gives a spell Witch nothing.
+Result (2026-12-20, planning build, 60 s boss): Bonestorm alone 29.3k, + Blood Reservoir 42.1k: the best rotation.
+Exsanguinate until its pool covers a whole release (9 casts), then Bonestorm: 15.6k (32.1k with the reservoir);
+Exsanguinate's 70 + 141 doubled per second is less than Bonestorm's ~490 per second. Exsanguinate + Blood Reservoir
+alone: 29.3k (Blood Expulsion removes the pool: +8.5k).
+
+**Enemy armour** (checked 2026-12-21; applies to every character): every PoB run already uses PoB's monster armour for
+the enemy level (`data.monsterArmourTable`: 418 at 40, 1,250 at 57, 2,023 at 65): the "Is the enemy a Boss?" setting
+fills the enemy armour placeholder from it and PoB applies the placeholder; `enemyArmour=N` overrides it. poe2db's
+monster pages match the table times the monster's own armour bonus (a level-65 Maraketh trial boss: 2,023 x 1.7 =
+3,439); campaign bosses' own bonuses aren't known, so bosses count as normal monsters (on demand: per boss from
+poe2db). Armour only reduces hits, and smaller hits more: Exsanguinate at level 40 loses 29% (99.5 -> 70.5 per hit),
+Bonestorm's small spikes likewise; Blood Expulsion and Corrupted Blood (not hits) are unaffected. Armour Break is not
+modelled yet, so these are the unbroken numbers.
+
 Result on the planning build (level 40, no gear, 60 s boss, 2026-12-19): Exsanguinate only 4.3k; Bone Cage only 7.5k;
 Exsanguinate until the pool covers a Bone Cage hit, then Bone Cage 9.9k (Corrupted Blood +3.9k); + Blood Reservoir when
 full or before the fight ends 27.3k (two expulsions 16.7k). Remnants gave most of the stored blood; without them leech
@@ -262,7 +282,7 @@ game (IN_GAME_TESTS.md).
 | Bleeding (off-hand Obsidian Dagger: "Ambushing Hits with this weapon inflict Bleeding"; PoB: 50% bleed chance averaged over both hands) | PoB computes `BleedChance` / `BleedDPS`, the simulator adds no bleed damage and doesn't count it as a damaging ailment (Weak Points' ailment line stays off unless poison is applied). Doesn't matter for one-shots; boss totals somewhat low (not measured) |
 | Duplicity (in the build since 2026-12-16) | not modelled |
 | Per-hit crit spread | hits use PoB's crit-averaged damage; results are expected values. With ~14 hits per Blade of Night Ambush (Shade echoes included) the spread is small; a per-hit Monte Carlo was done once (2026-12-19), assuming each echo rolls its own crit |
-| Witch: packs (3 tendrils, chains, kills, the Corrupted Blood cap at a normal monster's Life), channelled payoff skills (Bonestorm) beyond PoB's per-cast value, Dominate, curses (Whispers of the Flesh; uptime and delay), supports that add Corrupted Blood, enemy damage filling Blood Reservoir, Skill Effect Duration on Blood Expulsion (PoB has no duration for it), Pin duration lines, enemy Armour Break (enemy armour cuts Exsanguinate's hit a lot: 70 to 25 at 5,000 armour) | single-target boss numbers only; the payoff skill counts at PoB's per-cast damage |
+| Witch: packs (3 tendrils, chains, kills, the Corrupted Blood cap at a normal monster's Life), Bonestorm's Power Charge explosions and its spikes on other enemies, Dominate, curses (Whispers of the Flesh; uptime and delay), supports that add Corrupted Blood, enemy damage filling Blood Reservoir, Skill Effect Duration on Blood Expulsion (PoB has no duration for it), Pin duration lines, enemy Armour Break (enemy armour cuts Exsanguinate's hit a lot: 70 to 25 at 5,000 armour) | single-target boss numbers only; the payoff skill counts at PoB's per-cast damage |
 | Mana (costs, regeneration, flasks) | deliberately left out: every result assumes you can pay (the Witch simulator tracks Life, not mana). Sustain is a yes/no judgement the player makes (2026-12-18); check a skill's cost with `pob_headless.sh --main=Skill --outputs=ManaCost,ManaPerSecondCost,ManaRegenRecovery` |
 
 Still-unparsed lines (`--coverage`): Darkness Effect (the simulator reads it itself), Eye for Trouble's flask-charge line, Prospero's Blade, charm trigger texts, one

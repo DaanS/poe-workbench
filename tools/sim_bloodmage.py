@@ -1,15 +1,16 @@
 """Question: on a boss, what do Exsanguinate's Corrupted Blood and Blood Reservoir add, and how should they be used?
 
-Rotations (single target): Exsanguinate only (its own Corrupted Blood is never removed), the payoff skill only,
-Exsanguinate until the Corrupted Blood covers a payoff hit then the payoff, and that plus Blood Reservoir (when full
-or when the fight is about to end; at a lower fill; or only when full). The payoff skill is the build's first damaging
-skill that doesn't inflict Corrupted Blood, or --payoff.
+Rotations (single target): Exsanguinate only (its own Corrupted Blood is never removed), then for each payoff skill
+(every damaging skill of the build that doesn't inflict Corrupted Blood, or --payoff): the payoff alone, alone + Blood
+Reservoir, Exsanguinate until the Corrupted Blood covers a whole payoff use then the payoff, and that + Blood
+Reservoir. Blood Reservoir is used at --fill % full (default 100) or when the fight is about to end. A channelled
+payoff (Bonestorm) is released at --spikes spikes (default: the most allowed).
 
 Works on a Witch character, or on a planning build without a character: --build <xml> --enemy-level N (no quest
 rewards then), e.g. tests/fixtures/BloodMage-lvl40.xml.
 
-Usage: python3 -I tools/sim_bloodmage.py [Character] [--build XML --enemy-level N] [--seconds 60] [--payoff SKILL]
-       [--enemy-life N|normal] [--fill PCT] [--log TEXT] [--log-actions N] [--rule name=value]
+Usage: python3 -I tools/sim_bloodmage.py [Character] [--build XML --enemy-level N] [--seconds 60] [--payoff SKILL]...
+       [--spikes N] [--enemy-life N|normal] [--normal] [--fill PCT] [--log TEXT] [--log-actions N] [--rule name=value]
 """
 import os, sys, argparse
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,12 +28,15 @@ def main():
     ap.add_argument('--build', help='a planning build instead of a character (needs --enemy-level)')
     ap.add_argument('--enemy-level', type=int, help='with --build: the enemy level (no quest rewards)')
     ap.add_argument('--seconds', type=float, default=60)
-    ap.add_argument('--payoff', help="skill that cashes in Corrupted Blood (default: the build's first damaging "
-                                     "skill that doesn't inflict it)")
+    ap.add_argument('--payoff', action='append', help="skill that cashes in Corrupted Blood (repeatable; default: "
+                                     "every damaging skill of the build that doesn't inflict it)")
+    ap.add_argument('--spikes', type=int, help='release a channelled payoff (Bonestorm) at this many spikes '
+                                               '(default: the most allowed)')
     ap.add_argument('--enemy-life', help='the boss\'s maximum Life for the Corrupted Blood cap (half of it); '
                                          '"normal" = a normal monster of the enemy level (default: no cap)')
     ap.add_argument('--normal', action='store_true', help='the target is a normal monster (Pin threshold), not a boss')
-    ap.add_argument('--fill', type=float, default=50, help='the lower reservoir fill to compare (%%)')
+    ap.add_argument('--fill', type=float, default=100, help='use Blood Reservoir at this fill (%%), or when the '
+                                                           'fight is about to end')
     ap.add_argument('--log', default=None, help='print the event log of rotations whose name contains this text')
     ap.add_argument('--log-actions', type=int, default=30, help='actions to print per log (0 = whole fight)')
     ap.add_argument('--rule', action='append', default=[])
@@ -55,24 +59,30 @@ def main():
         probe = R.make_sim(o, build)
         if 'Exsanguinate' not in probe.skills:
             raise C.CharacterError('the build has no Exsanguinate (Blood Barbs or an Offering Wand)')
-        payoff = a.payoff or probe.payoff_skill()
+        payoffs = a.payoff or probe.payoff_skills()
         enemy_life = None
         if a.enemy_life == 'normal':
             enemy_life = probe.monster_life
         elif a.enemy_life:
             enemy_life = float(a.enemy_life)
-        pay = lambda: P.exsanguinate_payoff(payoff)
+        res = (lambda pol: P.with_reservoir(pol, a.fill)) if probe.reservoir else None
         rotations = [('Exsanguinate only', P.exsanguinate_only())]
-        if payoff:
-            rotations += [('%s only' % payoff, P.skill_only(payoff)),
-                          ('Exsanguinate until CB covers a %s hit, then %s' % (payoff, payoff), pay())]
-        base = pay if payoff else P.exsanguinate_only
-        if probe.reservoir:
-            rotations += [('  + Blood Reservoir when full or before the fight ends', P.with_reservoir(base())),
-                          ('  + Blood Reservoir at %.0f%% full or before the end' % a.fill, P.with_reservoir(base(), a.fill)),
-                          ('  + Blood Reservoir only when full', P.with_reservoir(base(), dump_at_end=False))]
-        print('%.0fs on %s (single target); payoff skill: %s; Corrupted Blood cap: %s' % (
-            a.seconds, 'a normal monster' if a.normal else 'a boss', payoff or 'none in the build',
+        if res:
+            rotations.append(('  + Blood Reservoir', res(P.exsanguinate_only())))
+        for pay in payoffs:
+            what = pay
+            if probe.is_channel(pay):
+                n, secs, _ = probe.channel_plan(pay, a.spikes)
+                what = '%s (%d spikes, %.2f s)' % (pay, n, secs)
+            rotations.append(('%s only' % what, P.skill_only(pay, a.spikes)))
+            if res:
+                rotations.append(('  + Blood Reservoir', res(P.skill_only(pay, a.spikes))))
+            rotations.append(('Exsanguinate until CB covers a %s, then it' % pay, P.exsanguinate_payoff(pay, a.spikes)))
+            if res:
+                rotations.append(('  + Blood Reservoir', res(P.exsanguinate_payoff(pay, a.spikes))))
+        print('%.0fs on %s (single target); payoff skills: %s; Blood Reservoir at %.0f%% full or before the end; '
+              'Corrupted Blood cap: %s' % (
+            a.seconds, 'a normal monster' if a.normal else 'a boss', ', '.join(payoffs) or 'none in the build', a.fill,
             'none' if enemy_life is None else '%.0f (half of %.0f enemy Life)' % (enemy_life / 2, enemy_life)))
         print('%-62s %7s | %6s %6s %6s | %6s %6s %6s %4s %5s' % (
             'rotation', 'total', 'hits', 'CB', 'expel', 'spent', 'leech', 'remn', 'unpd', 'low%') + '  full%  pinned')

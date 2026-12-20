@@ -119,7 +119,7 @@ Ruled out for character data: poe.ninja (blocks scripts; character API internal)
 a GGG OAuth app of our own (registration closed). GGG's developer rules: read log/screen data only on demand while
 the player is aware: no file watchers.
 
-## 3. Status (2026-12-19)
+## 3. Status (2026-12-20)
 Done:
 - Inputs: direct import + refresh script, progress sync, recordings of trash play (2026-12-18).
 - Oracle + cache (atomic writes; PoB's error output shown when it dies), simulator core, rules with status.
@@ -140,6 +140,8 @@ Done:
   `sim_bloodmage.py`, rotations `bm_exsang` / `bm_payoff` / `bm_reservoir`, golden fixture. Same day: Full / Low
   Life from the tracked Life, Pin buildup (PoB's per hit, boss threshold) with Pinned lookups, remnant and "cast speed
   per different spell" tree lines; local PoB patch: "Spells that cost Life" counts percentage costs (Exsanguinate).
+  2026-12-20: Bonestorm channelled and released by the simulator (`WitchSim.channel`, rotation `bm_bonestorm`);
+  `sim_bloodmage.py` compares every payoff skill.
 - PoB per checkout (2026-12-19): each checkout / worktree builds its own `vendor/pob` from `patches/pob/`
   (`pob_sync.sh`, automatic) and records patches with `pob_patch.sh`, so background jobs in worktrees can patch PoB.
 - Deliberately not modelled: mana (player, 2026-12-18); Life only as far as Blood Reservoir needs it (player,
@@ -157,11 +159,11 @@ Decisions that constrain the tree optimiser:
   `tools/scan_unmodelled.py` lists lines neither PoB nor the simulator models.
 
 Next (none requested yet; ask the player before starting):
-- Witch / Blood Mage: import the character once it is further along (BloodyKith?) and set its profile; packs
-  (tendrils on 3 targets, 2 chains with 20% more per chain, kills, the Corrupted Blood cap at a monster's Life);
-  channelled payoff skills (Bonestorm: channel time, projectiles, Power Charges) beyond PoB's per-cast value;
-  Dominate and the curse notables; enemy damage as a Blood Reservoir source (a "build for it" option); tree and
-  support searches for the Witch (line screening is the Shadow's).
+- Witch / Blood Mage: import the character once it is further along (BloodyKith?) and set its profile; tree and
+  support searches for the Witch (line screening is the Shadow's). On demand only (player 2026-12-20: when a question
+  makes them relevant): packs (3 tendrils, 2 chains with 20% more per chain, kills, the Corrupted Blood cap at a
+  monster's Life; Bonestorm's spikes on several enemies), curses once one is picked, supports that add Corrupted
+  Blood, Dominate, enemy damage filling Blood Reservoir, Pin duration lines.
 
 Shadow:
 1. Bleeding: the Obsidian Dagger's "Ambushing Hits with this weapon inflict Bleeding" is computed by PoB but not

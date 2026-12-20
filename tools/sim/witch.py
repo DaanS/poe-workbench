@@ -15,6 +15,7 @@ module adds what PoB can't express as one hit:
 
 Mana is not modelled. Rules and their status: rules.py (Witch / Blood Mage section).
 """
+import math
 import re
 from .core import SimCore
 from .rules import value
@@ -89,6 +90,7 @@ class WitchSim(SimCore):
         self.boss = boss
         self.pin = 0.0                                    # Pin buildup, % of the target's threshold
         self.pinned_until = None
+        self.drain = 0.0                                  # Life per second paid while channelling
         self._skill_cache = {}
         self.st = dict(life_spent=0.0, leech=0.0, regen=0.0, remnant_life=0.0, remnants=0.0, unpaid=0, uses=0,
                        min_life=self.life, life_seconds=0.0, cb_inflicted=0.0, cb_capped=0.0, cb_removed=0.0,
@@ -140,18 +142,21 @@ class WitchSim(SimCore):
     def hit_damage(self, skill, stat_set=None):
         return self._skill(skill, stat_set).get('AverageDamage') or 0.0
 
-    def payoff_skill(self):
-        """The build's first damaging skill that doesn't inflict Corrupted Blood (the one that cashes it in)."""
+    def payoff_skills(self):
+        """The build's damaging skills that don't inflict Corrupted Blood (the ones that cash it in), in build order."""
         if 'payoff' not in self._skill_cache:
-            self._skill_cache['payoff'] = None
+            self._skill_cache['payoff'] = []
             for name in self.skill_order:
                 if name in ('Blood Reservoir', 'Life Remnants'):
                     continue
                 r = self.o.query(name, **self._static_cfg())
                 if (r.get('AverageDamage') or 0) > 0 and not (r.get('levelStats') or {}).get(CB_STAT):
-                    self._skill_cache['payoff'] = name
-                    break
+                    self._skill_cache['payoff'].append(name)
         return self._skill_cache['payoff']
+
+    def payoff_skill(self):
+        """The first of payoff_skills (None: none in the build)."""
+        return (self.payoff_skills() or [None])[0]
 
     # --- Corrupted Blood ----------------------------------------------------------------------------
     def cb_cap(self):
@@ -240,6 +245,14 @@ class WitchSim(SimCore):
                     self.st['expelled'] += d
                     if value('cb_removed_by_dot'):
                         self._remove_cb(d)
+            # channelling: its Life cost per second (rule channel_cost_per_second)
+            if self.drain > 0:
+                d = self.drain * h
+                if self.life < d:
+                    self.channel_unpaid = True
+                self.st['life_spent'] += d
+                self.life = max(0.0, self.life - d)
+                self.st['min_life'] = min(self.st['min_life'], self.life)
             # Life: leech and regeneration fill missing Life; only the leech part fills the reservoir
             missing = max(0.0, self.max_life - self.life)
             ls = sum(rate for rate, e in self.leeches if e > self.t + 1e-12) * h
@@ -283,14 +296,12 @@ class WitchSim(SimCore):
     def _record(self, action, dmg, note=''):
         self.log.append((round(self.t, 3), action, round(dmg, 1), round(100 * self.life / self.max_life), note))
 
-    def cast(self, skill, stat_set=None, hits=1):
-        """One use of `skill`: pay its Life cost, its hits land (inflicting or removing Corrupted Blood, leeching,
-        maybe a remnant), then the use time passes. Returns the damage dealt (hits + Corrupted Blood removed)."""
-        r = self._skill(skill, stat_set)
-        self._pay((r.get('LifeCost') or 0) + (r.get('LifePercentCost') or 0) * self.max_life / 100)
+    def _hits(self, skill, r, hits):
+        """`hits` hits of `skill` (PoB result r) land now: damage, Corrupted Blood inflicted or removed, remnants,
+        leech, crits, Pin. Returns the damage dealt (hits + Corrupted Blood removed)."""
         per_hit = r.get('AverageDamage') or 0.0
         cb_pct = (r.get('levelStats') or {}).get(CB_STAT) or 0
-        total, cb_before = 0.0, self.cb
+        total = 0.0
         for _ in range(hits):
             self._add_dmg(per_hit, skill)
             total += per_hit
@@ -300,21 +311,95 @@ class WitchSim(SimCore):
                 self._inflict_cb(per_hit * cb_pct / 100)
             if per_hit > 0:
                 self._remnant_on_hit()
-        if per_hit > 0:
+        if per_hit > 0 and hits:
             self._leech(r, hits)
             self._crit_hits(r.get('CritChance'), hits)
             self._pin(r, hits)
-        if 'Spell' in (r.get('skillTypes') or ()):
-            self.spells_cast = [x for x in self.spells_cast if x[0] > self.t - 8] + [(self.t, skill)]
-        note = 'CB %.0f -> %.0f' % (cb_before, self.cb) if (cb_pct or cb_before) else ''
+        return total
+
+    def _note(self, cb_before, inflicts=False):
+        note = 'CB %.0f -> %.0f' % (cb_before, self.cb) if (inflicts or cb_before) else ''
         if self.pinned():
             note = (note + '; ' if note else '') + 'Pinned'
         elif self.pin:
             note = (note + '; ' if note else '') + 'Pin %.0f%%' % self.pin
         if self.reservoir:
             note = (note + '; ' if note else '') + 'reservoir %.0f%%' % (100 * self.stored / self.reservoir['max'])
-        self._record(skill, total, note)
+        return note
+
+    def _spell_cast(self, skill, r):
+        if 'Spell' in (r.get('skillTypes') or ()):
+            self.spells_cast = [x for x in self.spells_cast if x[0] > self.t - 8] + [(self.t, skill)]
+
+    def cast(self, skill, stat_set=None, hits=1):
+        """One use of `skill`: pay its Life cost, its hits land (inflicting or removing Corrupted Blood, leeching,
+        maybe a remnant), then the use time passes. Returns the damage dealt (hits + Corrupted Blood removed)."""
+        r = self._skill(skill, stat_set)
+        self._pay((r.get('LifeCost') or 0) + (r.get('LifePercentCost') or 0) * self.max_life / 100)
+        cb_before = self.cb
+        total = self._hits(skill, r, hits)
+        self._spell_cast(skill, r)
+        self._record(skill, total, self._note(cb_before, bool((r.get('levelStats') or {}).get(CB_STAT))))
         self._advance(r.use_time)
+        return total
+
+    def use(self, skill, spikes=None):
+        """One use of `skill`: channel and release a channelled skill (Bonestorm), cast anything else."""
+        return self.channel(skill, spikes) if self.is_channel(skill) else self.cast(skill)
+
+    def payoff_damage(self, skill, spikes=None):
+        """Damage of one use of `skill` before Corrupted Blood: a whole release of a channelled skill, else one hit."""
+        if self.is_channel(skill):
+            n, _, per = self.channel_plan(skill, spikes)
+            return n * per
+        return self.hit_damage(skill)
+
+    # --- channelled skills (Bonestorm) ---------------------------------------------------------------
+    def is_channel(self, skill):
+        return 'Channel' in (self.o.query(skill, **self._static_cfg()).get('skillTypes') or ())
+
+    def channel_plan(self, skill, spikes=None):
+        """(spikes, channel seconds, damage per spike) for channelling `skill` now until `spikes` (None: the most
+        allowed), rule bonestorm_spikes_per_stage."""
+        r = self._skill(skill)
+        ls = r.get('levelStats') or {}
+        cap = int(ls.get('base_number_of_allowed_bone_storm_projectiles') or 1)
+        n = max(1, min(spikes or cap, cap))
+        per_stage = max(1, int(round(r.get('ProjectileCount') or 1)))
+        value('bonestorm_spikes_per_stage')
+        secs = max(math.ceil(n / per_stage) * (r.get('Time') or r.use_time),
+                   (ls.get('base_minimum_channel_time_ms') or 0) / 1000)
+        per = r.get('AverageDamage') or 0.0
+        if value('bonestorm_explosion_hits'):
+            per += self._skill(skill, 'Explosion').get('AverageDamage') or 0.0
+        return n, secs, per * value('bonestorm_spikes_hit_pct') / 100
+
+    def channel(self, skill, spikes=None):
+        """Channel `skill` until `spikes` spikes (None: the most allowed), paying its Life cost per second, then
+        release: every spike hits with its projectile and explosion (rules bonestorm_*). Returns the damage dealt."""
+        n, secs, _ = self.channel_plan(skill, spikes)
+        r = self._skill(skill)
+        self.st['uses'] += 1
+        value('channel_cost_per_second')
+        self.drain, self.channel_unpaid = r.get('LifePerSecondCost') or 0.0, False
+        t0 = self.t
+        self._spell_cast(skill, r)
+        self._advance(secs)
+        self.drain = 0.0
+        if self.channel_unpaid:
+            self.st['unpaid'] += 1
+        self._advance(value('bonestorm_release_time_s'))
+        # the release: projectiles, then (rule bonestorm_explosion_hits) explosions, at the hit share
+        k = n * value('bonestorm_spikes_hit_pct') / 100
+        hits = int(round(k))
+        r = self._skill(skill)                      # state after channelling (crit recently, Life, Pinned)
+        cb_before = self.cb
+        total = self._hits(skill, r, hits)
+        if value('bonestorm_explosion_hits'):
+            total += self._hits(skill, self._skill(skill, 'Explosion'), hits)
+        self.log.append((round(t0, 3), '%s channel' % skill, 0.0, round(100 * self.life / self.max_life),
+                         '%d spikes, %.2f s' % (n, secs)))
+        self._record('%s release' % skill, total, self._note(cb_before))
         return total
 
     def exsanguinate(self):

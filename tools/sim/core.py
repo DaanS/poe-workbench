@@ -40,6 +40,8 @@ class SimCore:
     the clock with _advance(dt), which subclasses extend with their own state over time."""
 
     def __init__(self, oracle, extra_lines=()):
+        value('enemy_armour_level_table')          # PoB's own enemy armour, listed in the footer
+        value('boss_armour_as_normal_monster')
         self.o = oracle
         self.t = 0.0
         self.log = []                 # (time, action, damage, ..., note): per-class tuples, see _record

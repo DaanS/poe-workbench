@@ -191,20 +191,22 @@ def exsanguinate_only():
     return p
 
 
-def skill_only(skill):
-    """One skill spammed (e.g. the payoff skill without Exsanguinate, as a reference)."""
+def skill_only(skill, spikes=None):
+    """One skill spammed (e.g. the payoff skill without Exsanguinate, as a reference); a channelled skill is
+    released at `spikes` spikes (None: the most allowed)."""
     def p(sm):
-        sm.cast(skill)
+        sm.use(skill, spikes)
     return p
 
 
-def exsanguinate_payoff(skill=None):
-    """Exsanguinate until the Corrupted Blood on the target covers a whole hit of the payoff skill (the build's first
-    damaging skill that doesn't inflict it, or `skill`), then the payoff skill."""
+def exsanguinate_payoff(skill=None, spikes=None):
+    """Exsanguinate until the Corrupted Blood on the target covers a whole use of the payoff skill (the build's first
+    damaging skill that doesn't inflict it, or `skill`; a channelled one: its whole release at `spikes`), then the
+    payoff skill."""
     def p(sm):
         pay = skill or sm.payoff_skill()
-        if pay and sm.cb >= sm.hit_damage(pay):
-            sm.cast(pay)
+        if pay and sm.cb >= sm.payoff_damage(pay, spikes):
+            sm.use(pay, spikes)
         else:
             sm.exsanguinate()
     return p

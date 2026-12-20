@@ -170,6 +170,14 @@ RULES = {
     'prey_dies_at_next_kill': dict(value=True, status='assumed',
         source='packs: the Bloodstalker Prey dies at the first kill after the cast (player: most things die within 8 s)'),
     'recently_s': dict(value=4, status='data', source='"Recently" = the past 4 seconds (game definition)'),
+    'enemy_armour_level_table': dict(value=True, status='data',
+        source='PoB gives the enemy the monster armour of its level (data.monsterArmourTable via the "Is the enemy a '
+               'Boss?" placeholder: 418 at 40, 1,250 at 57); poe2db monster pages match it times the monster\'s own bonus. '
+               'Armour Break not modelled'),
+    'boss_armour_as_normal_monster': dict(value=True, status='assumed',
+        source='a boss has the armour of a normal monster of its level: campaign bosses\' own armour bonuses are unknown '
+               '(e.g. a level-65 Maraketh trial boss has +70%, poe2db); per boss from poe2db when a fight needs it '
+               '(enemyArmour=N)'),
     'full_life_pct': dict(value=0, status='assumed',
         source='share of the fight you are on Full Life (Killer Instinct: 40% increased Attack Damage while on Full '
                'Life); PoB results with and without it are blended. 0 = PoB default (never). Player 2026-12-15: '
@@ -262,14 +270,34 @@ RULES = {
     'pin_buildup_resets': dict(value=True, status='assumed',
         source='when the buildup passes the threshold the target is Pinned and the buildup starts again from 0; no buildup '
                'while Pinned; buildup does not decay; no immunity after a Pin'),
+    # Bonestorm (PoB act_int.lua: castTime 0.125, base_number_of_allowed_bone_storm_projectiles 20,
+    # base_minimum_channel_time_ms 300; https://poe2db.tw/us/Bonestorm). PoB computes one spike (its stage count is
+    # never set), so the simulator channels and releases itself.
+    'bonestorm_spikes_per_stage': dict(value=True, status='data',
+        source='each stage (PoB\'s skill time, 0.125 s scaled by cast speed) adds as many spikes as the skill has '
+               'projectiles, up to the 20 allowed (PoB\'s preDamageFunc: channel time = ceil(spikes / projectiles) x time); '
+               'at least the 300 ms minimum channel time'),
+    'bonestorm_explosion_hits': dict(value=True, status='assumed',
+        source='on release every spike hits the target with its projectile and also with its explosion (0.5 m radius; '
+               'PoB\'s "Explosion" stat set)'),
+    'bonestorm_spikes_hit_pct': dict(value=100, status='assumed',
+        source='share of the released spikes that hit a single boss ("release to fire them at enemies"); expected value'),
+    'bonestorm_release_time_s': dict(value=0.0, status='assumed',
+        source='releasing takes no time beyond the channel, and the spikes land at once (27 m/s projectiles: travel '
+               'time ignored)'),
+    'channel_cost_per_second': dict(value=True, status='data',
+        source='a channelled skill\'s Life cost per second (PoB LifePerSecondCost; with Sanguimancy equal to its mana '
+               'cost per second) is paid while channelling; Life reaching 0 counts the use as unpaid'),
     'unpaid_costs_still_cast': dict(value=True, status='player',
         source='results assume costs are paid (player 2026-12-18, mana); a use whose Life cost exceeds your Life is '
                'still cast but counted as unpaid, so the table shows when a rotation is not sustainable'),
     # Blood Reservoir (https://poe2db.tw/us/Blood_Reservoir)
-    'blood_expulsion_duration_s': dict(value=4.0, status='data',
-        source='poe2db Blood Reservoir: Blood Expulsion duration is 4 seconds'),
-    'blood_expulsion_more_duration_full_pct': dict(value=100, status='data',
-        source='poe2db Blood Reservoir: stored blood grants up to 100% more Duration'),
+    'blood_expulsion_duration_s': dict(value=4.0, status='assumed',
+        source='poe2db Blood Reservoir lists 4 seconds and some sites repeat it, but most give no duration (player '
+               '2026-12-20: take it with a grain of salt). Blood Expulsion deals its damage per second for this long, so '
+               'the reservoir\'s total scales with it'),
+    'blood_expulsion_more_duration_full_pct': dict(value=100, status='assumed',
+        source='poe2db Blood Reservoir: stored blood grants up to 100% more Duration (as uncertain as the 4 s)'),
     'blood_expulsion_duration_by_fill': dict(value=True, status='assumed',
         source='the more Duration grows in proportion to how full the reservoir is (half full: 50% more)'),
     'blood_expulsion_unmitigated': dict(value=True, status='assumed',
