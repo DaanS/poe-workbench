@@ -93,7 +93,7 @@ def _run(job):
         secs = R.ROTATIONS[W['rot']].seconds
         sm.run(R.ROTATIONS[W['rot']].policy(), secs)
         b = sm.damage_breakdown(secs)
-        return job, R.measure(W['rot'], sm), b.get('poison', 0), sm.necrotic_damage
+        return job, R.measure(W['rot'], sm), b.get('poison', 0), getattr(sm, 'necrotic_damage', 0.0)   # Shadow only
     except Exception as ex:          # a support PoB or the simulator can't handle: report, don't stop
         return job, None, repr(ex)[:120], 0
     finally:
@@ -149,7 +149,9 @@ def main():
     cur = {k: current_supports(base, k) for k in skills}
     sockets = {k: a.sockets or max(2, len(cur[k])) for k in skills}
     sock_note = ''
-    raw = sorted((f for f in os.listdir(os.path.join(ROOT, 'builds', 'raw')) if f.startswith(a.character + '-2')), reverse=True)
+    rawdir = os.path.join(ROOT, 'builds', 'raw')       # git-ignored: absent in a fresh checkout / worktree
+    raw = sorted((f for f in (os.listdir(rawdir) if os.path.isdir(rawdir) else []) if f.startswith(a.character + '-2')),
+                 reverse=True)
     if raw and not a.sockets:
         import json
         d = json.load(open(os.path.join(ROOT, 'builds', 'raw', raw[0])))
@@ -172,7 +174,10 @@ def main():
                 return {j: (d, p, n) for j, d, p, n in pool.imap_unordered(_run, jobs)}
 
             ref = run([()])[()]
-            print('\nCurrent supports: %.0f damage (poison %.0f, of which Necrotic %.0f)' % ref)
+            if ref[0] is None:
+                sys.exit('the rotation failed with the current supports: %s' % ref[1])
+            print('\nCurrent supports: %.0f damage' % ref[0]
+                  + (' (poison %.0f, of which Necrotic %.0f)' % ref[1:] if ref[1] else ''))
             empty = {k: ((k, ()),) for k in skills}
             res = run(list(empty.values()))
             singles = {}
