@@ -71,7 +71,10 @@ Common options: `[Name]` (the character; see "Characters"), `--seconds N`, `--ru
 `tools/sim/rules.py` for one run). Script-specific: `--log TEXT` (event log of matching rotations; `sim_boss.py --log-actions 0` = whole fight), `--kill-interval S`, `--knives N`, `--swap S`, `--immobilise-after S`.
 Every run ends with what the class's mechanics read from the build (Shadow: Darkness, and any Darkness line it doesn't
 model; Witch: Life, Corrupted Blood and Blood Reservoir totals), then the assumed (unconfirmed) rules its numbers
-depend on. `--rule ambush_consumes_all_darkness=false` shows results without Darkness, `--rule rage_max=0` without Rage,
+depend on. A rotation that needs a skill the build doesn't have (a gem you removed) is skipped and listed under
+"Skipped"; the rest still run. The searches (`tree_search.py`, `tree_value.py`, `support_search.py`) instead stop
+before starting when the chosen rotation needs a missing skill.
+`--rule ambush_consumes_all_darkness=false` shows results without Darkness, `--rule rage_max=0` without Rage,
 `--rule high_alert_on_entering_stealth=false` without Eye for Trouble.
 
 Estimates that should be measured in-game some time: `IN_GAME_TESTS.md`.

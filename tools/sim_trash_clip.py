@@ -202,4 +202,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except R.MissingSkill as e:     # the replay is built around Shroud and Blade of Night
+        sys.exit('sim_trash_clip.py: %s (the replay needs Shroud and Blade of Night)' % e)

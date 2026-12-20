@@ -9,6 +9,13 @@ from . import jsonfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+class MissingSkill(RuntimeError):
+    """A query named a skill the build doesn't have (e.g. the player removed the gem). .skill = its name."""
+    def __init__(self, skill, build):
+        self.skill = skill
+        super().__init__('%s has no skill %r' % (os.path.relpath(build, ROOT), skill))
+
+
 class Oracle:
     def __init__(self, build, base_args=(), persist=True, record=None):
         """persist=False: keep the cache in memory only (parallel workers). record: a list that every query
@@ -100,6 +107,8 @@ class Oracle:
         self.proc.stdin.flush()
         res = self._read()
         if 'error' in res:
+            if str(res['error']).startswith('skill not found: '):
+                raise MissingSkill(res['error'][len('skill not found: '):], self.build)
             raise RuntimeError('oracle: %s (%s)' % (res['error'], q))
         return res
 
@@ -111,6 +120,10 @@ class Oracle:
             self.cache[k] = self._ask({'op': 'info'})
             self.dirty = True
         return self.cache[k]
+
+    def has_skill(self, name):
+        """Whether the build has this active skill (by name)."""
+        return any(sk['name'] == name for sk in self.info()['skills'])
 
     def close(self):
         if self.dirty and self.persist:

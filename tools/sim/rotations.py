@@ -6,7 +6,7 @@ their own rotation lists from the policies in sim/policies.py, but set up the si
 """
 import os, subprocess, sys
 from collections import namedtuple
-from .oracle import Oracle
+from .oracle import Oracle, MissingSkill
 from .engine import Sim
 from .witch import WitchSim
 from .rules import value
@@ -132,3 +132,18 @@ def build_for(keys, build):
         print("note: rotation needs Viper's Bite; running on %s" % os.path.relpath(out, ROOT))
         return out
     return build
+
+
+def check_skills(keys, character, build):
+    """Before a long search: run each rotation once (cached answers) and stop with a clear message if it needs a
+    skill the build doesn't have."""
+    o = oracle(build, character)
+    try:
+        for k in keys:
+            try:
+                run(k, o, build)
+            except MissingSkill as e:
+                raise C.CharacterError('rotation %r needs %s, which %s does not have (removed from the build?)'
+                                       % (k, e.skill, os.path.relpath(build, ROOT)))
+    finally:
+        o.close()

@@ -234,6 +234,7 @@ def main():
     for r in rots:
         C.require_class(character, tv.ROTATIONS[r].cls, 'rotation %r' % r)
     build = tv.R.build_for(rots, C.build_path(character))
+    tv.R.check_skills(rots, character, build)
     cls, _ = C.class_info(build)
     T = Tree(cls, C.attribute_choice(character, build), a.exclude, a.keystones)
     current = set(tv.allocated_nodes(build))

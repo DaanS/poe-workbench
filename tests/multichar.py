@@ -1,10 +1,11 @@
 """Multi-character smoke test: a second character of another class next to ShadyKith.
 
-Adds a temporary character, ZzSmokeWitch (tests/fixtures/SmokeWitch-lvl20.xml: a level-20 Witch with Fireball and
-three passives), with its own progress args and profile, checks that every per-character piece stays separate, and
-removes it again (also after a failure). Also checks the game-log attribution on made-up log events.
+Adds two temporary characters, ZzSmokeWitch (tests/fixtures/SmokeWitch-lvl20.xml: a level-20 Witch with Fireball and
+three passives) and ZzNoViper (ShadyKith's frozen build without Viper Strike), with their own progress args and
+profiles, checks that every per-character piece stays separate and that a removed skill is handled, and removes them
+again (also after a failure). Also checks the game-log attribution on made-up log events.
 
-Usage: python3 -I tests/multichar.py         (about a minute: two PoB starts)
+Usage: python3 -I tests/multichar.py         (a few minutes the first time; PoB answers are cached after that)
 """
 import os, sys, shutil, subprocess, traceback
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,7 +19,9 @@ import sync_progress as sp
 
 NAME = 'ZzSmokeWitch'
 MAIN = 'ShadyKith'
-FILES = [C.build_path(NAME), os.path.join(ROOT, C.progress_args_file(NAME)), os.path.join(C.PROFILES, NAME + '.json')]
+NOVIPER = 'ZzNoViper'      # ShadyKith's frozen build with the Viper Strike gem removed
+FILES = [p for n in (NAME, NOVIPER)
+         for p in (C.build_path(n), os.path.join(ROOT, C.progress_args_file(n)), os.path.join(C.PROFILES, n + '.json'))]
 results = []
 
 
@@ -47,6 +50,13 @@ def setup():
     with open(FILES[1], 'w') as f:
         f.write('# test character\nenemyLevel=20\n')
     C.ensure_profile(NAME, rules={'remnant_pickup_pct': 50})
+    import re
+    xml = open(os.path.join(ROOT, 'tests', 'fixtures', 'ShadyKith-lvl57.xml')).read()
+    xml, n = re.subn(r'\s*<Gem [^>]*nameSpec="Viper Strike"[^>]*/>', '', xml)
+    assert n == 1
+    open(C.build_path(NOVIPER), 'w').write(xml)
+    shutil.copyfile(os.path.join(ROOT, 'tests', 'fixtures', 'progress-lvl57.args'), os.path.join(ROOT, C.progress_args_file(NOVIPER)))
+    C.ensure_profile(NOVIPER, attribute='Dexterity')
 
 
 def cleanup():
@@ -109,6 +119,18 @@ def t_scripts_refuse():
         assert p.returncode != 0 and text in p.stderr + p.stdout, (args, p.returncode, (p.stderr + p.stdout)[-300:])
 
 
+def t_missing_skill():
+    p = subprocess.run([sys.executable, '-I', 'tools/sim_boss.py', NOVIPER, '--seconds', '10'],
+                       capture_output=True, text=True, timeout=900)
+    out = p.stdout + p.stderr
+    assert p.returncode == 0, out[-400:]
+    assert 'Skipped (a skill the build does not have)' in out and 'needs Viper Strike' in out, out[-400:]
+    assert 'Guide: Stealth -> knives to 20 Impales -> Shadow Assault Ambush' in out     # the others still ran
+    p = subprocess.run([sys.executable, '-I', 'tools/tree_search.py', NOVIPER, '--rotation', 'viper', '--add', '1'],
+                       capture_output=True, text=True, timeout=900)
+    assert p.returncode != 0 and 'needs Viper Strike' in p.stdout + p.stderr, (p.stdout + p.stderr)[-400:]
+
+
 def t_attribution():
     areas = {'A1': {}, 'A20': {}, 'T': {'town': True}}
     ev = [  # (time, pid, kind, data): one session, B plays, then A, then B again
@@ -134,6 +156,7 @@ def main():
                          ('progress args per character', t_progress_args),
                          ('oracle, simulator and profile rules per character', t_oracle_and_sim),
                          ('tree tools per class', t_tree), ('Shadow-only scripts refuse other classes', t_scripts_refuse),
+                         ('a removed skill: scripts skip its rotations, searches stop early', t_missing_skill),
                          ('game-log attribution', t_attribution)]:
             check(name, fn)
     finally:

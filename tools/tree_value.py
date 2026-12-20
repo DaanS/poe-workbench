@@ -228,6 +228,7 @@ def main():
     for r in rots:
         C.require_class(character, ROTATIONS[r].cls, 'rotation %r' % r)
     build = R.build_for(rots, build)
+    R.check_skills(rots, character, build)
 
     # jobs: every distinct single-node stat set, and every notable's whole path
     targets = [n for n in paths if a.all_nodes or nodes[n]['notable'] or nodes[n]['keystone']]

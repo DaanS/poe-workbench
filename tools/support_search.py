@@ -143,6 +143,7 @@ def main():
     a.character = C.resolve(a.character)
     C.require_class(a.character, R.ROTATIONS[a.rotation].cls, 'rotation %r' % a.rotation)
     build = R.build_for([a.rotation], C.build_path(a.character))
+    R.check_skills([a.rotation], a.character, build)
     base = open(build).read()
     skills = [x.strip() for x in a.skills.split(',')]
     cands = candidates(a.max_tier)

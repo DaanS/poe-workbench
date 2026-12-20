@@ -99,6 +99,8 @@ Class-specific: the simulator subclasses (Shadow `engine.Sim`, Witch `witch.Witc
 `SimCore` subclass, rules with sources, policies and rotations with their `cls`, a golden fixture, and a HUD profile if
 it gets recorded. The Witch has all but the HUD, on a planning build (`tests/fixtures/BloodMage-lvl40.xml`) until the
 character is imported. `tests/multichar.py` checks the separation with a temporary Witch.
+Skills the build doesn't have: the oracle raises `MissingSkill` (no hand-kept list of which rotation needs what);
+question scripts skip and list those rotations (`report.skipped`), searches stop up front (`rotations.check_skills`).
 
 ## 2. Inputs without typing
 
